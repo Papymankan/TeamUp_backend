@@ -255,6 +255,16 @@ class OpportunityDetailSerializer(OpportunitySerializer):
         return CurrentUserApplicationSerializer(application).data
 
 
+class HomePageMetadataSerializer(serializers.Serializer):
+    available_opportunities = serializers.IntegerField()
+    accepted_applications = serializers.IntegerField()
+
+
+class HomePageSerializer(serializers.Serializer):
+    opportunities = OpportunitySerializer(many=True)
+    metadata = HomePageMetadataSerializer()
+
+
 class OpportunityFilterSerializer(serializers.Serializer):
     search = serializers.CharField(required=False, allow_blank=True)
     category = serializers.ChoiceField(

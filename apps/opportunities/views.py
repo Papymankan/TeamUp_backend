@@ -13,6 +13,7 @@ from apps.applications.models import Application
 from apps.users.pagination import PublicProfilePagination
 from .models import Opportunity
 from .serializers import (
+    HomePageSerializer,
     OpportunityCreateSerializer,
     OpportunityDetailSerializer,
     OpportunityFilterSerializer,
@@ -159,6 +160,27 @@ class RecentOpportunityListView(generics.ListAPIView):
             .prefetch_related("skills", "interests")
             .distinct()
             .order_by(F("published_at").desc(nulls_last=True), "-created_at")[:9]
+        )
+
+    @extend_schema(responses={200: HomePageSerializer})
+    def list(self, request, *args, **kwargs):
+        opportunities = self.get_queryset()
+        return Response(
+            {
+                "opportunities": OpportunitySerializer(
+                    opportunities,
+                    many=True,
+                    context={"request": request},
+                ).data,
+                "metadata": {
+                    "available_opportunities": Opportunity.objects.filter(
+                        status=Opportunity.Status.PUBLISHED
+                    ).count(),
+                    "accepted_applications": Application.objects.filter(
+                        status=Application.Status.ACCEPTED
+                    ).count(),
+                },
+            }
         )
 
 

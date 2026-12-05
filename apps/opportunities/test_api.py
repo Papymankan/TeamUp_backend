@@ -354,15 +354,55 @@ class OpportunityAPITests(TestCase):
         response = self.client.get("/api/opportunities/recent/")
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIsInstance(response.data, list)
-        self.assertEqual(len(response.data), 9)
+        self.assertEqual(set(response.data), {"opportunities", "metadata"})
+        self.assertEqual(len(response.data["opportunities"]), 9)
         self.assertEqual(
-            [item["id"] for item in response.data],
+            [item["id"] for item in response.data["opportunities"]],
             [opportunity.pk for opportunity in eligible[:9]],
         )
-        self.assertNotIn(without_skills.pk, [item["id"] for item in response.data])
-        self.assertTrue(all(item["description"] for item in response.data))
-        self.assertTrue(all(item["skills"] for item in response.data))
+        self.assertNotIn(
+            without_skills.pk,
+            [item["id"] for item in response.data["opportunities"]],
+        )
+        self.assertTrue(
+            all(item["description"] for item in response.data["opportunities"])
+        )
+        self.assertTrue(all(item["skills"] for item in response.data["opportunities"]))
+
+    def test_recent_metadata_counts_published_opportunities_and_all_accepted_applications(self):
+        published = self.create_opportunity(status=Opportunity.Status.PUBLISHED)
+        closed = self.create_opportunity(
+            title="Closed opportunity",
+            status=Opportunity.Status.CLOSED,
+        )
+        self.create_opportunity(title="Draft opportunity", status=Opportunity.Status.DRAFT)
+
+        Application.objects.create(
+            opportunity=published,
+            applicant=self.applicant,
+            status=Application.Status.ACCEPTED,
+        )
+        Application.objects.create(
+            opportunity=closed,
+            applicant=self.other,
+            status=Application.Status.ACCEPTED,
+        )
+        Application.objects.create(
+            opportunity=published,
+            applicant=self.other,
+            status=Application.Status.PENDING,
+        )
+
+        response = self.client.get("/api/opportunities/recent/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            response.data["metadata"],
+            {
+                "available_opportunities": 1,
+                "accepted_applications": 2,
+            },
+        )
 
     def test_mine_returns_only_owned_opportunities_and_supports_status_filter(self):
         owned = self.create_opportunity(status=Opportunity.Status.DRAFT)
