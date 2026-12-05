@@ -310,25 +310,54 @@ class ApplicationAPITests(TestCase):
         self.assertEqual(accept.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(reject.status_code, status.HTTP_403_FORBIDDEN)
 
-    def test_non_pending_cannot_be_accepted_or_rejected(self):
-        for state in (
-            Application.Status.ACCEPTED,
+    def test_owner_can_switch_rejected_and_accepted_applications(self):
+        rejected = self.make_application_in_state(
             Application.Status.REJECTED,
+            "Previously rejected",
+        )
+        accepted = self.make_application(
+            opportunity=self.make_opportunity(title="Already accepted project"),
+            applicant=self.other,
+            status=Application.Status.ACCEPTED,
+        )
+        self.client.force_authenticate(self.owner)
+
+        with patch(
+            "apps.applications.views.send_application_status_email"
+        ) as send_email:
+            with self.captureOnCommitCallbacks(execute=True) as callbacks:
+                accept_response = self.client.post(
+                    f"/api/applications/{rejected.pk}/accept/"
+                )
+                reject_response = self.client.post(
+                    f"/api/applications/{accepted.pk}/reject/"
+                )
+
+        self.assertEqual(accept_response.status_code, status.HTTP_200_OK)
+        self.assertEqual(reject_response.status_code, status.HTTP_200_OK)
+        rejected.refresh_from_db()
+        accepted.refresh_from_db()
+        self.assertEqual(rejected.status, Application.Status.ACCEPTED)
+        self.assertEqual(accepted.status, Application.Status.REJECTED)
+        self.assertEqual(len(callbacks), 2)
+        self.assertEqual(send_email.call_count, 2)
+
+    def test_withdrawn_applications_cannot_be_accepted_or_rejected(self):
+        application = self.make_application_in_state(
             Application.Status.WITHDRAWN,
-        ):
-            application = self.make_application_in_state(
-                state,
-                f"Cannot transition {state}",
-            )
-            self.client.force_authenticate(self.owner)
-            accept = self.client.post(
-                f"/api/applications/{application.pk}/accept/"
-            )
-            reject = self.client.post(
-                f"/api/applications/{application.pk}/reject/"
-            )
-            self.assertEqual(accept.status_code, status.HTTP_400_BAD_REQUEST)
-            self.assertEqual(reject.status_code, status.HTTP_400_BAD_REQUEST)
+            "Cannot transition withdrawn",
+        )
+        self.client.force_authenticate(self.owner)
+
+        accept = self.client.post(
+            f"/api/applications/{application.pk}/accept/"
+        )
+        reject = self.client.post(
+            f"/api/applications/{application.pk}/reject/"
+        )
+
+        self.assertEqual(accept.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(reject.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_accept_rejected_for_draft_or_closed_opportunity(self):
         self.client.force_authenticate(self.owner)
@@ -471,21 +500,28 @@ class ApplicationAPITests(TestCase):
         self.assertEqual(mail.outbox, [])
 
         self.client.force_authenticate(self.owner)
-        with self.captureOnCommitCallbacks(execute=True) as callbacks:
-            accepted = self.client.post(
-                f"/api/applications/{application.pk}/accept/"
-            )
-            repeated_accept = self.client.post(
-                f"/api/applications/{application.pk}/accept/"
-            )
-            repeated_reject = self.client.post(
-                f"/api/applications/{application.pk}/reject/"
-            )
+        with patch(
+            "apps.applications.views.send_application_status_email"
+        ) as send_email:
+            with self.captureOnCommitCallbacks(execute=True) as callbacks:
+                accepted = self.client.post(
+                    f"/api/applications/{application.pk}/accept/"
+                )
+                repeated_accept = self.client.post(
+                    f"/api/applications/{application.pk}/accept/"
+                )
+                rejected = self.client.post(
+                    f"/api/applications/{application.pk}/reject/"
+                )
+                repeated_reject = self.client.post(
+                    f"/api/applications/{application.pk}/reject/"
+                )
         self.assertEqual(accepted.status_code, status.HTTP_200_OK)
         self.assertEqual(repeated_accept.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(rejected.status_code, status.HTTP_200_OK)
         self.assertEqual(repeated_reject.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(len(callbacks), 1)
-        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(len(callbacks), 2)
+        self.assertEqual(send_email.call_count, 2)
 
     def test_email_failure_is_logged_without_rolling_back_status(self):
         application = self.make_application()

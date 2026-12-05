@@ -170,9 +170,23 @@ class ApplicationStatusActionView(APIView):
                     "فقط صاحب فرصت می‌تواند وضعیت درخواست را تغییر دهد."
                 )
 
-            if application.status != Application.Status.PENDING:
+            allowed_statuses = {Application.Status.PENDING}
+            if self.action == Application.Status.ACCEPTED:
+                allowed_statuses.add(Application.Status.REJECTED)
+            elif self.action == Application.Status.REJECTED:
+                allowed_statuses.add(Application.Status.ACCEPTED)
+
+            if application.status not in allowed_statuses:
+                message = (
+                    "فقط درخواست‌های در انتظار قابل تغییر هستند."
+                    if self.action == Application.Status.WITHDRAWN
+                    else (
+                        "فقط درخواست‌های در انتظار یا با وضعیت مخالف "
+                        "قابل تغییر هستند."
+                    )
+                )
                 raise serializers.ValidationError(
-                    {"status": "فقط درخواست‌های در انتظار قابل تغییر هستند."}
+                    {"status": message}
                 )
             if (
                 self.action == Application.Status.ACCEPTED

@@ -109,17 +109,20 @@ unsafe tags, and unsafe URL schemes are removed.
 - `GET /api/applications/mine/` lists the authenticated user's applications.
 - `GET /api/opportunities/<id>/applications/` lists applicants for an opportunity owned by the authenticated user.
 - `POST /api/applications/<id>/withdraw/` withdraws the applicant's Pending application.
-- `POST /api/applications/<id>/accept/` accepts a Pending application for a Published opportunity.
-- `POST /api/applications/<id>/reject/` rejects a Pending application.
+- `POST /api/applications/<id>/accept/` accepts a Pending or Rejected application for a Published opportunity.
+- `POST /api/applications/<id>/reject/` rejects a Pending or Accepted application.
 
 Application lists use the standard `page` and `page_size` pagination parameters
-and optionally accept `status`. Only a Pending application can transition:
-applicants may withdraw their own, and the opportunity owner may accept or
-reject. Applicant list responses include only the applicant ID and display
-name; they do not expose email or other private account fields.
+and optionally accept `status`. Applicants may withdraw their own Pending
+applications. Opportunity owners may accept/reject Pending applications and
+reverse a decision by calling the opposite action endpoint (Accepted to Rejected
+or Rejected to Accepted). Accepted applications can only belong to Published
+opportunities. Applicant list responses include only the applicant ID and
+display name; they do not expose email or other private account fields.
 
-Accepting or rejecting a Pending application sends the applicant a Persian
-email after the database transaction commits. Email uses the existing
+Accepting or rejecting an application sends the applicant a Persian email after
+the database transaction commits, including when reversing a prior decision.
+Email uses the existing
 `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`,
 `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL` settings. Keep SMTP credentials in
 the local `.env` or deployment secret store, never in source control.
