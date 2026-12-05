@@ -77,6 +77,10 @@ the allowed HTML tags, attributes, and link URLs.
 ## Opportunity API
 
 - `GET /api/opportunities/` lists published opportunities for public discovery.
+- `GET /api/opportunities/recent/` returns up to nine of the latest published
+  opportunities as a plain JSON array. It only includes opportunities with a
+  nonblank description and at least one skill, and it accepts no search,
+  filter, or pagination parameters.
 - `POST /api/opportunities/` creates a Draft opportunity for the authenticated owner.
 - `GET /api/opportunities/<id>/` retrieves a published, owned, or allowed applicant-visible opportunity.
 - `PATCH /api/opportunities/<id>/` and `DELETE /api/opportunities/<id>/` are owner-only.

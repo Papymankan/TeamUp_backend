@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import IntegrityError, transaction
@@ -320,6 +321,48 @@ class OpportunityAPITests(TestCase):
             Opportunity.objects.get(title="Closed").pk,
             ids,
         )
+
+    def test_recent_returns_up_to_nine_latest_published_with_description_and_skills(self):
+        now = timezone.now()
+        eligible = []
+        for index in range(11):
+            opportunity = self.create_opportunity(
+                title=f"Recent project {index}",
+                status=Opportunity.Status.PUBLISHED,
+                published_at=now - timedelta(minutes=index),
+            )
+            opportunity.skills.add(self.skill)
+            eligible.append(opportunity)
+
+        self.create_opportunity(
+            title="No details",
+            status=Opportunity.Status.PUBLISHED,
+            published_at=now + timedelta(minutes=1),
+            description=" \n ",
+        )
+        without_skills = self.create_opportunity(
+            title="No skills",
+            status=Opportunity.Status.PUBLISHED,
+            published_at=now + timedelta(minutes=2),
+        )
+        self.create_opportunity(
+            title="Draft with details",
+            status=Opportunity.Status.DRAFT,
+            published_at=now + timedelta(minutes=3),
+        ).skills.add(self.skill)
+
+        response = self.client.get("/api/opportunities/recent/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIsInstance(response.data, list)
+        self.assertEqual(len(response.data), 9)
+        self.assertEqual(
+            [item["id"] for item in response.data],
+            [opportunity.pk for opportunity in eligible[:9]],
+        )
+        self.assertNotIn(without_skills.pk, [item["id"] for item in response.data])
+        self.assertTrue(all(item["description"] for item in response.data))
+        self.assertTrue(all(item["skills"] for item in response.data))
 
     def test_mine_returns_only_owned_opportunities_and_supports_status_filter(self):
         owned = self.create_opportunity(status=Opportunity.Status.DRAFT)

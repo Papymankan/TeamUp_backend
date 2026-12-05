@@ -1,4 +1,4 @@
-from django.db.models import Q
+from django.db.models import F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -141,6 +141,25 @@ class OpportunityListCreateView(generics.ListCreateAPIView):
             context={"request": request},
         )
         return Response(response.data, status=status.HTTP_201_CREATED, headers=headers)
+
+
+class RecentOpportunityListView(generics.ListAPIView):
+    serializer_class = OpportunitySerializer
+    permission_classes = [AllowAny]
+    pagination_class = None
+
+    def get_queryset(self):
+        return (
+            Opportunity.objects.filter(
+                status=Opportunity.Status.PUBLISHED,
+                skills__isnull=False,
+                description__regex=r"\S",
+            )
+            .select_related("owner")
+            .prefetch_related("skills", "interests")
+            .distinct()
+            .order_by(F("published_at").desc(nulls_last=True), "-created_at")[:9]
+        )
 
 
 class OpportunityMineView(generics.ListAPIView):

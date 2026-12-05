@@ -6,12 +6,14 @@ from .views import (
     OpportunityListCreateView,
     OpportunityMineView,
     OpportunityPublishView,
+    RecentOpportunityListView,
 )
 from apps.applications.views import ApplyToOpportunityView, OpportunityApplicantListView
 
 
 urlpatterns = [
     path("", OpportunityListCreateView.as_view(), name="opportunity-list"),
+    path("recent/", RecentOpportunityListView.as_view(), name="opportunity-recent"),
     path("mine/", OpportunityMineView.as_view(), name="opportunity-mine"),
     path(
         "<int:pk>/apply/",
