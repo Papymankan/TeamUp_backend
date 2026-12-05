@@ -485,3 +485,31 @@ class OpportunityAPITests(TestCase):
         self.assertNotIn("onclick", opportunity.description)
         self.assertNotIn("javascript:", opportunity.description)
         self.assertIn('href="https://example.com"', opportunity.description)
+
+    def test_description_decodes_escaped_html_before_sanitizing(self):
+        self.client.force_authenticate(self.owner)
+        response = self.client.post(
+            "/api/opportunities/",
+            self.opportunity_payload(
+                description=(
+                    "<p>&lt;h2 onclick=\"alert(1)\"&gt;Team project&lt;/h2&gt;</p>"
+                    "<p>&lt;p&gt;Build &lt;strong&gt;something useful"
+                    "&lt;/strong&gt;.&lt;/p&gt;</p>"
+                    "<p>&lt;a href=\"javascript:alert(1)\"&gt;Unsafe link"
+                    "&lt;/a&gt;</p>"
+                    "<p>&lt;img src=\"x\" onerror=\"alert(1)\"&gt;</p>"
+                )
+            ),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        description = response.data["description"]
+        self.assertIn("<h2>Team project</h2>", description)
+        self.assertIn("<strong>something useful</strong>", description)
+        self.assertIn("<a>Unsafe link</a>", description)
+        self.assertNotIn("&lt;h2", description)
+        self.assertNotIn("onclick", description)
+        self.assertNotIn("javascript:", description)
+        self.assertNotIn("<img", description)
+        self.assertNotIn("onerror", description)

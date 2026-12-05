@@ -1,3 +1,5 @@
+from html import unescape
+
 from bleach import Cleaner
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
@@ -39,7 +41,7 @@ def sanitize_description(value):
         strip=True,
         strip_comments=True,
     )
-    return cleaner.clean(value)
+    return cleaner.clean(unescape(value))
 
 
 class OpportunityCatalogSerializer(serializers.ModelSerializer):
