@@ -48,3 +48,23 @@ class ApplicationModelTests(TestCase):
                     opportunity=self.opportunity,
                     applicant=self.applicant,
                 )
+
+    def test_withdrawn_application_allows_one_new_active_application(self):
+        withdrawn = Application.objects.create(
+            opportunity=self.opportunity,
+            applicant=self.applicant,
+            status=Application.Status.WITHDRAWN,
+        )
+        active = Application.objects.create(
+            opportunity=self.opportunity,
+            applicant=self.applicant,
+        )
+
+        self.assertNotEqual(withdrawn.pk, active.pk)
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Application.objects.create(
+                    opportunity=self.opportunity,
+                    applicant=self.applicant,
+                )

@@ -48,10 +48,11 @@ class ApplyToOpportunityView(APIView):
                             )
                         }
                     )
-                if Application.objects.filter(
+                active_application = Application.objects.filter(
                     opportunity=opportunity,
                     applicant=request.user,
-                ).exists():
+                ).exclude(status=Application.Status.WITHDRAWN)
+                if active_application.exists():
                     raise serializers.ValidationError(
                         {"detail": "برای این فرصت قبلاً درخواست ارسال کرده‌اید."}
                     )
@@ -64,7 +65,7 @@ class ApplyToOpportunityView(APIView):
             if Application.objects.filter(
                 opportunity=opportunity,
                 applicant=request.user,
-            ).exists():
+            ).exclude(status=Application.Status.WITHDRAWN).exists():
                 raise serializers.ValidationError(
                     {"detail": "برای این فرصت قبلاً درخواست ارسال کرده‌اید."}
                 ) from error

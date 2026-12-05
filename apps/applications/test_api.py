@@ -143,6 +143,45 @@ class ApplicationAPITests(TestCase):
         self.assertEqual(second.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(Application.objects.count(), 1)
 
+    def test_applicant_can_apply_again_after_withdrawing(self):
+        self.client.force_authenticate(self.applicant)
+        url = f"/api/opportunities/{self.opportunity.pk}/apply/"
+
+        first = self.client.post(
+            url,
+            {"message": "My first application"},
+            format="json",
+        )
+        self.assertEqual(first.status_code, status.HTTP_201_CREATED)
+        first_id = first.data["id"]
+
+        withdrawn = self.client.post(
+            f"/api/applications/{first_id}/withdraw/"
+        )
+        self.assertEqual(withdrawn.status_code, status.HTTP_200_OK)
+
+        second = self.client.post(
+            url,
+            {"message": "Updated after improving my profile"},
+            format="json",
+        )
+
+        self.assertEqual(second.status_code, status.HTTP_201_CREATED)
+        self.assertNotEqual(second.data["id"], first_id)
+        self.assertEqual(second.data["status"], Application.Status.PENDING)
+        self.assertEqual(second.data["message"], "Updated after improving my profile")
+        self.assertEqual(
+            Application.objects.filter(
+                opportunity=self.opportunity,
+                applicant=self.applicant,
+            ).count(),
+            2,
+        )
+        self.assertEqual(
+            Application.objects.get(pk=first_id).status,
+            Application.Status.WITHDRAWN,
+        )
+
     def test_my_applications_are_scoped_paginated_and_return_opportunity_fields(self):
         owned_application = self.make_application()
         other_opportunity = self.make_opportunity(

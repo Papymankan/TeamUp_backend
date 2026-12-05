@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.db.models import Q
 
 
 class Application(models.Model):
@@ -32,6 +33,7 @@ class Application(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["opportunity", "applicant"],
+                condition=~Q(status="withdrawn"),
                 name="app_opp_applicant_unique",
             )
         ]

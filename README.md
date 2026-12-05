@@ -105,7 +105,7 @@ unsafe tags, and unsafe URL schemes are removed.
 
 ## Application API
 
-- `POST /api/opportunities/<id>/apply/` submits a Pending application to a Published opportunity.
+- `POST /api/opportunities/<id>/apply/` submits a Pending application to a Published opportunity. An applicant may submit again after withdrawing; the withdrawn application remains in history and the new submission gets a new ID.
 - `GET /api/applications/mine/` lists the authenticated user's applications.
 - `GET /api/opportunities/<id>/applications/` lists applicants for an opportunity owned by the authenticated user.
 - `POST /api/applications/<id>/withdraw/` withdraws the applicant's Pending application.
@@ -114,7 +114,9 @@ unsafe tags, and unsafe URL schemes are removed.
 
 Application lists use the standard `page` and `page_size` pagination parameters
 and optionally accept `status`. Applicants may withdraw their own Pending
-applications. Opportunity owners may accept/reject Pending applications and
+applications and apply again later; a withdrawn application remains in history.
+Only one non-withdrawn application per applicant and opportunity is allowed.
+Opportunity owners may accept/reject Pending applications and
 reverse a decision by calling the opposite action endpoint (Accepted to Rejected
 or Rejected to Accepted). Accepted applications can only belong to Published
 opportunities. Applicant list responses include only the applicant ID and
