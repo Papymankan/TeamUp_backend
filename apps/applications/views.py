@@ -14,6 +14,7 @@ from .models import Application
 from .serializers import (
     ApplicationCreateSerializer,
     MyApplicationSerializer,
+    OpportunityApplicantListSerializer,
     OpportunityApplicationSerializer,
 )
 
@@ -125,23 +126,32 @@ class OpportunityApplicantListView(generics.ListAPIView):
             OpenApiParameter("page", int, OpenApiParameter.QUERY),
             OpenApiParameter("page_size", int, OpenApiParameter.QUERY),
         ],
-        responses={200: OpportunityApplicationSerializer(many=True)},
+        responses={200: OpportunityApplicantListSerializer},
     )
     def get(self, request, *args, **kwargs):
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self):
-        opportunity = get_object_or_404(
-            Opportunity.objects.only("id", "owner_id"),
+        self.opportunity = get_object_or_404(
+            Opportunity.objects.only("id", "title", "status", "owner_id"),
             pk=self.kwargs["pk"],
         )
-        if opportunity.owner_id != self.request.user.pk:
+        if self.opportunity.owner_id != self.request.user.pk:
             raise PermissionDenied("فقط صاحب فرصت می‌تواند درخواست‌های آن را ببیند.")
         return (
-            Application.objects.filter(opportunity=opportunity)
+            Application.objects.filter(opportunity=self.opportunity)
             .select_related("applicant")
             .order_by("-applied_at")
         )
+
+    def get_paginated_response(self, data):
+        response = super().get_paginated_response(data)
+        response.data["opportunity"] = {
+            "id": self.opportunity.pk,
+            "title": self.opportunity.title,
+            "status": self.opportunity.status,
+        }
+        return response
 
 
 class ApplicationStatusActionView(APIView):

@@ -88,3 +88,18 @@ class OpportunityApplicationSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = fields
+
+
+class OpportunityMetadataSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Opportunity
+        fields = ("id", "title", "status")
+        read_only_fields = fields
+
+
+class OpportunityApplicantListSerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    next = serializers.URLField(allow_null=True)
+    previous = serializers.URLField(allow_null=True)
+    results = OpportunityApplicationSerializer(many=True)
+    opportunity = OpportunityMetadataSerializer()

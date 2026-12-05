@@ -237,6 +237,14 @@ class ApplicationAPITests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["count"], 1)
+        self.assertEqual(
+            response.data["opportunity"],
+            {
+                "id": self.opportunity.pk,
+                "title": self.opportunity.title,
+                "status": Opportunity.Status.PUBLISHED,
+            },
+        )
         result = response.data["results"][0]
         self.assertEqual(result["id"], application.pk)
         self.assertEqual(result["applicant"]["id"], self.applicant.pk)
@@ -249,6 +257,16 @@ class ApplicationAPITests(TestCase):
             f"/api/opportunities/{self.opportunity.pk}/applications/"
         )
         self.assertEqual(forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_applicant_list_requires_authentication_and_returns_not_found_for_missing_opportunity(self):
+        url = "/api/opportunities/999999/applications/"
+
+        unauthenticated = self.client.get(url)
+        self.assertEqual(unauthenticated.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        self.client.force_authenticate(self.owner)
+        missing = self.client.get(url)
+        self.assertEqual(missing.status_code, status.HTTP_404_NOT_FOUND)
 
     def test_applicant_list_is_paginated(self):
         self.make_application()

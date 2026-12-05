@@ -107,7 +107,7 @@ unsafe tags, and unsafe URL schemes are removed.
 
 - `POST /api/opportunities/<id>/apply/` submits a Pending application to a Published opportunity. An applicant may submit again after withdrawing; the withdrawn application remains in history and the new submission gets a new ID.
 - `GET /api/applications/mine/` lists the authenticated user's applications.
-- `GET /api/opportunities/<id>/applications/` lists applicants for an opportunity owned by the authenticated user.
+- `GET /api/opportunities/<id>/applications/` lists applicants for an opportunity owned by the authenticated user. Its paginated response also includes the opportunity's `id`, `title`, and `status` in an `opportunity` object.
 - `POST /api/applications/<id>/withdraw/` withdraws the applicant's Pending application.
 - `POST /api/applications/<id>/accept/` accepts a Pending or Rejected application for a Published opportunity.
 - `POST /api/applications/<id>/reject/` rejects a Pending or Accepted application.
