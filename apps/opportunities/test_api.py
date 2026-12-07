@@ -9,7 +9,7 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.applications.models import Application
-from apps.users.models import Interest, PortfolioItem, Skill, User
+from apps.users.models import Interest, Organization, PortfolioItem, Skill, User
 from .models import Opportunity
 
 
@@ -73,9 +73,37 @@ class OpportunityAPITests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         opportunity = Opportunity.objects.get(pk=response.data["id"])
         self.assertEqual(opportunity.owner, self.owner)
+        self.assertEqual(opportunity.organization, self.owner.organization)
         self.assertEqual(opportunity.status, Opportunity.Status.DRAFT)
         self.assertEqual(list(opportunity.skills.all()), [self.skill])
         self.assertEqual(list(opportunity.interests.all()), [self.interest])
+
+    def test_create_rejects_organization_override(self):
+        self.client.force_authenticate(self.owner)
+        payload = self.opportunity_payload(
+            organization=Organization.objects.get(slug="organization-2").pk
+        )
+        response = self.client.post(
+            "/api/opportunities/",
+            payload,
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_create_rejects_user_without_organization(self):
+        type(self.owner).objects.filter(pk=self.owner.pk).update(
+            role=User.Role.GLOBAL_ADMIN,
+            organization=None
+        )
+        self.owner.role = User.Role.GLOBAL_ADMIN
+        self.owner.organization = None
+        self.client.force_authenticate(self.owner)
+        response = self.client.post(
+            "/api/opportunities/",
+            self.opportunity_payload(),
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     def test_create_rejects_invalid_category_hours_and_relationship_ids(self):
         self.client.force_authenticate(self.owner)
@@ -192,6 +220,7 @@ class OpportunityAPITests(TestCase):
         closed = self.create_opportunity(title="Closed", status=Opportunity.Status.CLOSED)
         Application.objects.create(opportunity=closed, applicant=self.applicant)
 
+        self.client.force_authenticate(self.other)
         public_detail = self.client.get(f"/api/opportunities/{published.pk}/")
         draft_detail = self.client.get(f"/api/opportunities/{draft.pk}/")
         closed_detail = self.client.get(f"/api/opportunities/{closed.pk}/")
@@ -222,8 +251,7 @@ class OpportunityAPITests(TestCase):
         anonymous_response = self.client.get(
             f"/api/opportunities/{opportunity.pk}/"
         )
-        self.assertEqual(anonymous_response.status_code, status.HTTP_200_OK)
-        self.assertIsNone(anonymous_response.data["current_user_application"])
+        self.assertEqual(anonymous_response.status_code, status.HTTP_401_UNAUTHORIZED)
 
         self.client.force_authenticate(self.other)
         non_applicant_response = self.client.get(
@@ -309,6 +337,7 @@ class OpportunityAPITests(TestCase):
         self.create_opportunity(title="Draft", status=Opportunity.Status.DRAFT)
         self.create_opportunity(title="Closed", status=Opportunity.Status.CLOSED)
 
+        self.client.force_authenticate(self.owner)
         response = self.client.get("/api/opportunities/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         ids = [item["id"] for item in response.data["results"]]
@@ -323,6 +352,7 @@ class OpportunityAPITests(TestCase):
         )
 
     def test_recent_returns_up_to_nine_latest_published_with_description_and_skills(self):
+        self.client.force_authenticate(self.owner)
         now = timezone.now()
         eligible = []
         for index in range(11):
@@ -370,6 +400,7 @@ class OpportunityAPITests(TestCase):
         self.assertTrue(all(item["skills"] for item in response.data["opportunities"]))
 
     def test_recent_metadata_counts_published_opportunities_and_all_accepted_applications(self):
+        self.client.force_authenticate(self.owner)
         published = self.create_opportunity(status=Opportunity.Status.PUBLISHED)
         closed = self.create_opportunity(
             title="Closed opportunity",
@@ -427,6 +458,7 @@ class OpportunityAPITests(TestCase):
         self.assertEqual(filtered.data["count"], 0)
 
     def test_search_category_skill_interest_and_hours_filters(self):
+        self.client.force_authenticate(self.owner)
         opportunity = self.create_opportunity(
             title="Machine interface",
             description="<h2>Accessible React project</h2>",

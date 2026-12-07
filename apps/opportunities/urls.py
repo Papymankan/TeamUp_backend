@@ -7,6 +7,10 @@ from .views import (
     OpportunityMineView,
     OpportunityPublishView,
     RecentOpportunityListView,
+    ModeratedOpportunityListView,
+    ModeratedOpportunityDetailView,
+    OpportunitySuspendView,
+    OpportunityRestoreView,
 )
 from apps.applications.views import ApplyToOpportunityView, OpportunityApplicantListView
 

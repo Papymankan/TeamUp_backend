@@ -16,7 +16,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from config.settings import resolve_frontend_url
 
-from .models import Profile
+from .models import Organization, Profile
 
 
 User = get_user_model()
@@ -42,11 +42,13 @@ class RegistrationTests(TestCase):
         cache.clear()
         mail.outbox.clear()
         self.client = APIClient()
+        organization = Organization.objects.get(slug="organization-1")
         self.payload = {
             "email": " Student@Example.com ",
             "password": VALID_PASSWORD,
             "first_name": "Ali",
             "last_name": "Ahmadi",
+            "organization": organization.pk,
         }
 
     def test_registration_creates_inactive_user_and_sends_verification_email(self):
@@ -55,6 +57,8 @@ class RegistrationTests(TestCase):
         self.assertEqual(response.status_code, 201)
         user = User.objects.get(email="student@example.com")
         self.assertFalse(user.is_active)
+        self.assertEqual(user.role, User.Role.MEMBER)
+        self.assertEqual(user.organization.slug, "organization-1")
         self.assertTrue(user.check_password(VALID_PASSWORD))
         self.assertNotEqual(user.password, VALID_PASSWORD)
         self.assertEqual(Profile.objects.filter(user=user).count(), 1)
@@ -140,6 +144,8 @@ class RegistrationTests(TestCase):
 
     def test_privileged_fields_are_rejected(self):
         self.payload["is_staff"] = True
+        self.payload["is_superuser"] = True
+        self.payload["role"] = "global_admin"
 
         response = self.client.post(REGISTER_URL, self.payload, format="json")
 
@@ -221,8 +227,8 @@ class LoginTests(TestCase):
         self.assertEqual(incorrect_password.data, unknown_email.data)
 
     def test_inactive_user_cannot_log_in(self):
-        self.user.is_active = False
-        self.user.save(update_fields=("is_active",))
+        self.user.email_verified = False
+        self.user.save(update_fields=("email_verified",))
 
         response = self.client.post(
             LOGIN_URL,
@@ -333,8 +339,11 @@ class EmailVerificationTests(TestCase):
         self.assertFalse(other_user.is_active)
 
     def test_already_verified_account_gets_specific_response(self):
-        self.user.is_active = True
-        self.user.save(update_fields=("is_active",))
+        self.user.email_verified = True
+        self.user.approval_status = User.ApprovalStatus.APPROVED
+        self.user.save(
+            update_fields=("email_verified", "approval_status")
+        )
 
         response = self.client.post(
             VERIFY_EMAIL_URL,
@@ -831,6 +840,8 @@ class AccountTests(TestCase):
                 "is_staff": True,
                 "is_superuser": True,
                 "is_active": False,
+                "role": "global_admin",
+                "organization": None,
                 "password": "attacker-controlled",
                 "id": 9999,
             },

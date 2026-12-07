@@ -1,0 +1,4252 @@
+openapi: 3.0.3
+info:
+  title: TeamUp API
+  version: 1.0.0
+  description: API for the TeamUp academic collaboration platform.
+paths:
+  /api/account/:
+    get:
+      operationId: account_retrieve
+      tags:
+      - account
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+          description: ''
+    patch:
+      operationId: account_partial_update
+      tags:
+      - account
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedAccount'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedAccount'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedAccount'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+          description: ''
+  /api/admin/organizations/:
+    get:
+      operationId: admin_organizations_list
+      tags:
+      - admin
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrganizationManagement'
+          description: ''
+    post:
+      operationId: admin_organizations_create
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationManagement'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OrganizationManagement'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OrganizationManagement'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationManagement'
+          description: ''
+  /api/admin/organizations/{organization_id}/ticket-types/:
+    get:
+      operationId: admin_organizations_ticket_types_list
+      parameters:
+      - in: path
+        name: organization_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SupportTicketType'
+          description: ''
+  /api/admin/organizations/{id}/:
+    get:
+      operationId: admin_organizations_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationManagement'
+          description: ''
+    put:
+      operationId: admin_organizations_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrganizationManagement'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OrganizationManagement'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OrganizationManagement'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationManagement'
+          description: ''
+    patch:
+      operationId: admin_organizations_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedOrganizationManagement'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedOrganizationManagement'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedOrganizationManagement'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationManagement'
+          description: ''
+  /api/admin/organizations/{id}/activate/:
+    post:
+      operationId: admin_organizations_activate_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationManagement'
+          description: ''
+  /api/admin/organizations/{id}/deactivate/:
+    post:
+      operationId: admin_organizations_deactivate_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizationManagement'
+          description: ''
+  /api/admin/support-accounts/:
+    get:
+      operationId: admin_support_accounts_list
+      tags:
+      - admin
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SupportAccount'
+          description: ''
+    post:
+      operationId: admin_support_accounts_create
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportAccountCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SupportAccountCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SupportAccountCreate'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportAccount'
+          description: ''
+  /api/admin/support-accounts/{id}/:
+    get:
+      operationId: admin_support_accounts_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportAccount'
+          description: ''
+    patch:
+      operationId: admin_support_accounts_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedSupportAccountUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedSupportAccountUpdate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedSupportAccountUpdate'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportAccountUpdate'
+          description: ''
+  /api/admin/support-accounts/{id}/activate/:
+    post:
+      operationId: admin_support_accounts_activate_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportAccount'
+          description: ''
+  /api/admin/support-accounts/{id}/deactivate/:
+    post:
+      operationId: admin_support_accounts_deactivate_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportAccount'
+          description: ''
+  /api/admin/support-accounts/{id}/specializations/:
+    get:
+      operationId: admin_support_accounts_specializations_list
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SupportSpecialization'
+          description: ''
+    post:
+      operationId: admin_support_accounts_specializations_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportSpecializationCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SupportSpecializationCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SupportSpecializationCreate'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportSpecialization'
+          description: ''
+  /api/admin/support-accounts/{id}/specializations/{ticket_type_id}/:
+    delete:
+      operationId: admin_support_accounts_specializations_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: path
+        name: ticket_type_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      responses:
+        '204':
+          description: No response body
+  /api/applications/{id}/accept/:
+    post:
+      operationId: applications_accept_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - applications
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MyApplication'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MyApplication'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MyApplication'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyApplication'
+          description: ''
+  /api/applications/{id}/reject/:
+    post:
+      operationId: applications_reject_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - applications
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MyApplication'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MyApplication'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MyApplication'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyApplication'
+          description: ''
+  /api/applications/{id}/withdraw/:
+    post:
+      operationId: applications_withdraw_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - applications
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MyApplication'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MyApplication'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MyApplication'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyApplication'
+          description: ''
+  /api/applications/mine/:
+    get:
+      operationId: applications_mine_list
+      parameters:
+      - in: query
+        name: page
+        schema:
+          type: integer
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: pending, accepted, rejected, or withdrawn.
+      tags:
+      - applications
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedMyApplicationList'
+          description: ''
+  /api/auth/login/:
+    post:
+      operationId: auth_login_create
+      description: Only active (email-verified) accounts can receive access and refresh
+        tokens.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Login'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Login'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResponse'
+          description: ''
+  /api/auth/logout/:
+    post:
+      operationId: auth_logout_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Logout'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Logout'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Logout'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+          description: ''
+  /api/auth/password-reset/:
+    post:
+      operationId: auth_password_reset_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+          description: ''
+  /api/auth/password-reset/confirm/:
+    post:
+      operationId: auth_password_reset_confirm_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirm'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirm'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirm'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+          description: ''
+  /api/auth/register/:
+    post:
+      operationId: auth_register_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Registration'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Registration'
+        required: true
+      security:
+      - {}
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationRequiredResponse'
+          description: ''
+  /api/auth/resend-verification/:
+    post:
+      operationId: auth_resend_verification_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationResend'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationResend'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationResend'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+          description: ''
+        '429':
+          description: Resend rate limit exceeded.
+  /api/auth/token/refresh/:
+    post:
+      operationId: auth_token_refresh_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActiveTokenRefresh'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ActiveTokenRefresh'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ActiveTokenRefresh'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActiveTokenRefresh'
+          description: ''
+  /api/auth/verify-email/:
+    post:
+      operationId: auth_verify_email_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationToken'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationToken'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/EmailVerificationToken'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+          description: ''
+        '400':
+          description: Verification token is invalid or expired.
+  /api/health/:
+    get:
+      operationId: health_retrieve
+      tags:
+      - health
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthCheckResponse'
+          description: ''
+  /api/interests/:
+    get:
+      operationId: interests_list
+      tags:
+      - interests
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Interest'
+          description: ''
+  /api/majors/:
+    get:
+      operationId: majors_list
+      tags:
+      - majors
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Major'
+          description: ''
+  /api/opportunities/:
+    get:
+      operationId: opportunities_list
+      parameters:
+      - in: query
+        name: category
+        schema:
+          type: string
+        description: Portfolio category value.
+      - in: query
+        name: interests
+        schema:
+          type: string
+        description: Comma-separated interest IDs.
+      - in: query
+        name: max_hours
+        schema:
+          type: number
+          format: double
+        description: Maximum weekly hours.
+      - in: query
+        name: min_hours
+        schema:
+          type: number
+          format: double
+        description: Minimum weekly hours.
+      - in: query
+        name: page
+        schema:
+          type: integer
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Search title or description.
+      - in: query
+        name: skills
+        schema:
+          type: string
+        description: Comma-separated skill IDs.
+      tags:
+      - opportunities
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOpportunityList'
+          description: ''
+    post:
+      operationId: opportunities_create
+      tags:
+      - opportunities
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpportunityCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OpportunityCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OpportunityCreate'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opportunity'
+          description: ''
+  /api/opportunities/{id}/:
+    get:
+      operationId: opportunities_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - opportunities
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpportunityDetail'
+          description: ''
+    patch:
+      operationId: opportunities_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - opportunities
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedOpportunityUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedOpportunityUpdate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedOpportunityUpdate'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpportunityUpdate'
+          description: ''
+    delete:
+      operationId: opportunities_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - opportunities
+      responses:
+        '204':
+          description: No response body
+  /api/opportunities/{id}/applications/:
+    get:
+      operationId: opportunities_applications_list
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      - in: query
+        name: page
+        schema:
+          type: integer
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+      tags:
+      - opportunities
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOpportunityApplicantListList'
+          description: ''
+  /api/opportunities/{id}/apply/:
+    post:
+      operationId: opportunities_apply_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - opportunities
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplicationCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ApplicationCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ApplicationCreate'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyApplication'
+          description: ''
+  /api/opportunities/{id}/close/:
+    post:
+      operationId: opportunities_close_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - opportunities
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Opportunity'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Opportunity'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Opportunity'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opportunity'
+          description: ''
+  /api/opportunities/{id}/publish/:
+    post:
+      operationId: opportunities_publish_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - opportunities
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Opportunity'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Opportunity'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Opportunity'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opportunity'
+          description: ''
+  /api/opportunities/mine/:
+    get:
+      operationId: opportunities_mine_list
+      parameters:
+      - in: query
+        name: page
+        schema:
+          type: integer
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+      - in: query
+        name: status
+        schema:
+          type: string
+        description: draft, published, or closed.
+      tags:
+      - opportunities
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOpportunityList'
+          description: ''
+  /api/opportunities/recent/:
+    get:
+      operationId: opportunities_recent_list
+      tags:
+      - opportunities
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Opportunity'
+          description: ''
+  /api/organizations/:
+    get:
+      operationId: organizations_list
+      tags:
+      - organizations
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Organization'
+          description: ''
+  /api/portfolio-item-types/:
+    get:
+      operationId: portfolio_item_types_list
+      tags:
+      - portfolio-item-types
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PortfolioItemType'
+          description: ''
+  /api/profile/:
+    get:
+      operationId: profile_retrieve
+      tags:
+      - profile
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+          description: ''
+    patch:
+      operationId: profile_partial_update
+      tags:
+      - profile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedProfile'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedProfile'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedProfile'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+          description: ''
+  /api/profile/interests/:
+    get:
+      operationId: profile_interests_list
+      tags:
+      - profile
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserInterest'
+          description: ''
+    post:
+      operationId: profile_interests_create
+      tags:
+      - profile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserInterest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/UserInterest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UserInterest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInterest'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserInterest'
+          description: ''
+  /api/profile/interests/{interest_id}/:
+    delete:
+      operationId: profile_interests_destroy
+      parameters:
+      - in: path
+        name: interest_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - profile
+      responses:
+        '204':
+          description: No response body
+  /api/profile/portfolio/:
+    get:
+      operationId: profile_portfolio_list
+      tags:
+      - profile
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PortfolioItem'
+          description: ''
+    post:
+      operationId: profile_portfolio_create
+      tags:
+      - profile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PortfolioItem'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PortfolioItem'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PortfolioItem'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioItem'
+          description: ''
+  /api/profile/portfolio/{id}/:
+    get:
+      operationId: profile_portfolio_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - profile
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioItem'
+          description: ''
+    patch:
+      operationId: profile_portfolio_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - profile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedPortfolioItem'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedPortfolioItem'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedPortfolioItem'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortfolioItem'
+          description: ''
+    delete:
+      operationId: profile_portfolio_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - profile
+      responses:
+        '204':
+          description: No response body
+  /api/profile/skills/:
+    get:
+      operationId: profile_skills_list
+      tags:
+      - profile
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserSkill'
+          description: ''
+    post:
+      operationId: profile_skills_create
+      tags:
+      - profile
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserSkill'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/UserSkill'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UserSkill'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSkill'
+          description: ''
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSkill'
+          description: ''
+  /api/profile/skills/{skill_id}/:
+    delete:
+      operationId: profile_skills_destroy
+      parameters:
+      - in: path
+        name: skill_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - profile
+      responses:
+        '204':
+          description: No response body
+  /api/skills/:
+    get:
+      operationId: skills_list
+      tags:
+      - skills
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Skill'
+          description: ''
+  /api/support/opportunities/:
+    get:
+      operationId: support_opportunities_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: یک شماره صفحه‌ در مجموعه نتایج صفحه‌بندی شده.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: تعداد نتایج برای نمایش در هر صفحه.
+        schema:
+          type: integer
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOpportunityList'
+          description: ''
+  /api/support/opportunities/{id}/:
+    get:
+      operationId: support_opportunities_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opportunity'
+          description: ''
+  /api/support/opportunities/{id}/restore/:
+    post:
+      operationId: support_opportunities_restore_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opportunity'
+          description: ''
+  /api/support/opportunities/{id}/suspend/:
+    post:
+      operationId: support_opportunities_suspend_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Opportunity'
+          description: ''
+  /api/support/opportunities/moderation-history/:
+    get:
+      operationId: support_opportunities_moderation_history_list
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OpportunityModerationHistory'
+          description: ''
+  /api/support/registrations/:
+    get:
+      operationId: support_registrations_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: یک شماره صفحه‌ در مجموعه نتایج صفحه‌بندی شده.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: تعداد نتایج برای نمایش در هر صفحه.
+        schema:
+          type: integer
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRegistrationReviewList'
+          description: ''
+  /api/support/registrations/{id}/:
+    get:
+      operationId: support_registrations_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationReview'
+          description: ''
+  /api/support/registrations/{id}/approve/:
+    post:
+      operationId: support_registrations_approve_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationReview'
+          description: ''
+  /api/support/registrations/{id}/reject/:
+    post:
+      operationId: support_registrations_reject_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegistrationRejection'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/RegistrationRejection'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RegistrationRejection'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationReview'
+          description: ''
+  /api/support/registrations/moderation-history/:
+    get:
+      operationId: support_registrations_moderation_history_list
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserModerationHistory'
+          description: ''
+  /api/support/registrations/users/:
+    get:
+      operationId: support_registrations_users_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: یک شماره صفحه‌ در مجموعه نتایج صفحه‌بندی شده.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: تعداد نتایج برای نمایش در هر صفحه.
+        schema:
+          type: integer
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedModeratedUserList'
+          description: ''
+  /api/support/registrations/users/{id}/:
+    get:
+      operationId: support_registrations_users_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModeratedUser'
+          description: ''
+  /api/support/registrations/users/{id}/ban/:
+    post:
+      operationId: support_registrations_users_ban_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModeratedUser'
+          description: ''
+  /api/support/registrations/users/{id}/suspend/:
+    post:
+      operationId: support_registrations_users_suspend_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SuspendUser'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SuspendUser'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SuspendUser'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModeratedUser'
+          description: ''
+  /api/support/registrations/users/{id}/unsuspend/:
+    post:
+      operationId: support_registrations_users_unsuspend_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModeratedUser'
+          description: ''
+  /api/support/tickets/:
+    get:
+      operationId: support_tickets_list
+      parameters:
+      - in: query
+        name: assigned_to
+        schema:
+          type: string
+        description: Support user ID or 'unassigned'.
+      - name: page
+        required: false
+        in: query
+        description: یک شماره صفحه‌ در مجموعه نتایج صفحه‌بندی شده.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: تعداد نتایج برای نمایش در هر صفحه.
+        schema:
+          type: integer
+      - in: query
+        name: priority
+        schema:
+          type: string
+          enum:
+          - high
+          - normal
+          - urgent
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - closed
+          - in_progress
+          - open
+          - resolved
+          - waiting_for_user
+      - in: query
+        name: ticket_type
+        schema:
+          type: string
+        description: Ticket type ID.
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSupportTicketListList'
+          description: ''
+    post:
+      operationId: support_tickets_create
+      tags:
+      - support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportTicketCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SupportTicketCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SupportTicketCreate'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicketDetail'
+          description: ''
+  /api/support/tickets/{ticket_id}/:
+    get:
+      operationId: support_tickets_retrieve
+      parameters:
+      - in: path
+        name: ticket_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicketDetail'
+          description: ''
+  /api/support/tickets/{ticket_id}/assign/:
+    post:
+      operationId: support_tickets_assign_create
+      parameters:
+      - in: path
+        name: ticket_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportTicketAssignment'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SupportTicketAssignment'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SupportTicketAssignment'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicketDetail'
+          description: ''
+  /api/support/tickets/{ticket_id}/close/:
+    post:
+      operationId: support_tickets_close_create
+      parameters:
+      - in: path
+        name: ticket_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicketDetail'
+          description: ''
+  /api/support/tickets/{ticket_id}/messages/:
+    get:
+      operationId: support_tickets_messages_list
+      parameters:
+      - in: path
+        name: ticket_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SupportTicketMessage'
+          description: ''
+    post:
+      operationId: support_tickets_messages_create
+      parameters:
+      - in: path
+        name: ticket_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportTicketMessageCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SupportTicketMessageCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SupportTicketMessageCreate'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicketMessage'
+          description: ''
+  /api/support/tickets/{ticket_id}/reopen/:
+    post:
+      operationId: support_tickets_reopen_create
+      parameters:
+      - in: path
+        name: ticket_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicketDetail'
+          description: ''
+  /api/support/tickets/{ticket_id}/resolve/:
+    post:
+      operationId: support_tickets_resolve_create
+      parameters:
+      - in: path
+        name: ticket_id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportTicketDetail'
+          description: ''
+  /api/support/tickets/types/:
+    get:
+      operationId: support_tickets_types_list
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TicketType'
+          description: ''
+  /api/support/users/:
+    get:
+      operationId: support_users_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: یک شماره صفحه‌ در مجموعه نتایج صفحه‌بندی شده.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: تعداد نتایج برای نمایش در هر صفحه.
+        schema:
+          type: integer
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedModeratedUserList'
+          description: ''
+  /api/support/users/{id}/:
+    get:
+      operationId: support_users_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModeratedUser'
+          description: ''
+  /api/support/users/{id}/ban/:
+    post:
+      operationId: support_users_ban_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModeratedUser'
+          description: ''
+  /api/support/users/{id}/suspend/:
+    post:
+      operationId: support_users_suspend_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SuspendUser'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SuspendUser'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SuspendUser'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModeratedUser'
+          description: ''
+  /api/support/users/{id}/unsuspend/:
+    post:
+      operationId: support_users_unsuspend_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - support
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ModerationReason'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModeratedUser'
+          description: ''
+  /api/support/users/moderation-history/:
+    get:
+      operationId: support_users_moderation_history_list
+      tags:
+      - support
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserModerationHistory'
+          description: ''
+  /api/users/:
+    get:
+      operationId: users_list
+      parameters:
+      - in: query
+        name: interest
+        schema:
+          type: string
+        description: Case-insensitive partial interest-name match.
+      - in: query
+        name: major
+        schema:
+          type: string
+        description: Case-insensitive partial major match.
+      - in: query
+        name: page
+        schema:
+          type: integer
+        description: Page number.
+      - in: query
+        name: page_size
+        schema:
+          type: integer
+        description: Results per page, up to 50.
+      - in: query
+        name: search
+        schema:
+          type: string
+        description: Case-insensitive name, university, major, or bio search.
+      - in: query
+        name: skill
+        schema:
+          type: string
+        description: Case-insensitive partial skill-name match.
+      - in: query
+        name: start_year
+        schema:
+          type: integer
+        description: Filter by calendar start year.
+      - in: query
+        name: university
+        schema:
+          type: string
+        description: Case-insensitive partial university match.
+      - in: query
+        name: year
+        schema:
+          type: integer
+        description: Alias for start_year.
+      tags:
+      - users
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPublicProfileSummaryList'
+          description: ''
+  /api/users/{id}/:
+    get:
+      operationId: users_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - users
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicProfileDetail'
+          description: ''
+components:
+  schemas:
+    Account:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+          title: نام
+          maxLength: 150
+        last_name:
+          type: string
+          title: نام خانوادگی
+          maxLength: 150
+        date_joined:
+          type: string
+          format: date-time
+          readOnly: true
+          title: تاریخ پیوستن
+      required:
+      - date_joined
+      - email
+      - id
+    ActiveTokenRefresh:
+      type: object
+      properties:
+        refresh:
+          type: string
+        access:
+          type: string
+          readOnly: true
+      required:
+      - access
+      - refresh
+    ApplicationApplicant:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        first_name:
+          type: string
+          readOnly: true
+          title: نام
+        last_name:
+          type: string
+          readOnly: true
+          title: نام خانوادگی
+      required:
+      - first_name
+      - id
+      - last_name
+    ApplicationCreate:
+      type: object
+      properties:
+        message:
+          type: string
+          nullable: true
+    ApprovalStatusEnum:
+      enum:
+      - pending
+      - approved
+      - rejected
+      type: string
+      description: |-
+        * `pending` - Pending
+        * `approved` - Approved
+        * `rejected` - Rejected
+    AuthenticationResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/Account'
+        access:
+          type: string
+        refresh:
+          type: string
+      required:
+      - access
+      - refresh
+      - user
+    BlankEnum:
+      enum:
+      - ''
+    CategoryEnum:
+      enum:
+      - project
+      - article
+      - teaching_assistant
+      - work_experience
+      - laboratory_activity
+      - other
+      type: string
+      description: |-
+        * `project` - Project
+        * `article` - Article
+        * `teaching_assistant` - Teaching Assistant
+        * `work_experience` - Work Experience
+        * `laboratory_activity` - Laboratory Activity
+        * `other` - Other
+    CurrentUserApplication:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        status:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - status
+    DetailResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    EmailVerificationResend:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+      required:
+      - email
+    EmailVerificationToken:
+      type: object
+      properties:
+        token:
+          type: string
+      required:
+      - token
+    EventTypeEnum:
+      enum:
+      - created
+      - assigned
+      - unassigned
+      - resolved
+      - closed
+      - reopened
+      type: string
+      description: |-
+        * `created` - Created
+        * `assigned` - Assigned
+        * `unassigned` - Unassigned
+        * `resolved` - Resolved
+        * `closed` - Closed
+        * `reopened` - Reopened
+    HealthCheckResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        message:
+          type: string
+      required:
+      - message
+      - status
+    Interest:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 100
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+    ItemTypeEnum:
+      enum:
+      - project
+      - article
+      - teaching_assistant
+      - work_experience
+      - laboratory_activity
+      - other
+      type: string
+      description: |-
+        * `project` - Project
+        * `article` - Article
+        * `teaching_assistant` - Teaching Assistant
+        * `work_experience` - Work Experience
+        * `laboratory_activity` - Laboratory Activity
+        * `other` - Other
+    Login:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - email
+      - password
+    Logout:
+      type: object
+      properties:
+        refresh:
+          type: string
+          writeOnly: true
+      required:
+      - refresh
+    Major:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 255
+      required:
+      - name
+    ModeratedUser:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        first_name:
+          type: string
+          readOnly: true
+          title: نام
+        last_name:
+          type: string
+          readOnly: true
+          title: نام خانوادگی
+        role:
+          allOf:
+          - $ref: '#/components/schemas/RoleEnum'
+          readOnly: true
+        organization:
+          type: integer
+          readOnly: true
+          nullable: true
+        email_verified:
+          type: boolean
+          readOnly: true
+        approval_status:
+          allOf:
+          - $ref: '#/components/schemas/ApprovalStatusEnum'
+          readOnly: true
+        moderation_status:
+          allOf:
+          - $ref: '#/components/schemas/ModerationStatusEnum'
+          readOnly: true
+        suspended_until:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        moderation_reason:
+          type: string
+          readOnly: true
+        is_active:
+          type: boolean
+          readOnly: true
+          title: فعال
+          description: نشان می‌دهد که آیا این کاربر اجازهٔ فعالیت دارد یا خیر. به
+            جای حذف کاربر این تیک را بردارید.
+      required:
+      - approval_status
+      - email
+      - email_verified
+      - first_name
+      - id
+      - is_active
+      - last_name
+      - moderation_reason
+      - moderation_status
+      - organization
+      - role
+      - suspended_until
+    ModerationReason:
+      type: object
+      properties:
+        reason:
+          type: string
+          maxLength: 500
+      required:
+      - reason
+    ModerationStatusEnum:
+      enum:
+      - active
+      - suspended
+      - banned
+      type: string
+      description: |-
+        * `active` - Active
+        * `suspended` - Suspended
+        * `banned` - Banned
+    MyApplication:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        opportunity_id:
+          type: integer
+          readOnly: true
+        opportunity_title:
+          type: string
+          readOnly: true
+        opportunity_category:
+          type: string
+          readOnly: true
+        opportunity_status:
+          type: string
+          readOnly: true
+        message:
+          type: string
+          readOnly: true
+          nullable: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status17cEnum'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - message
+      - opportunity_category
+      - opportunity_id
+      - opportunity_status
+      - opportunity_title
+      - status
+      - updated_at
+    Opportunity:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        owner:
+          allOf:
+          - $ref: '#/components/schemas/OpportunityOwner'
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+          description: HTML is stored as-is. API endpoints must sanitize allowed tags,
+            attributes, and links before accepting or rendering this content.
+        category:
+          allOf:
+          - $ref: '#/components/schemas/CategoryEnum'
+          readOnly: true
+        weekly_time_commitment_hours:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status1efEnum'
+          readOnly: true
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpportunitySkill'
+          readOnly: true
+        interests:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpportunityInterest'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        published_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        closed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - category
+      - closed_at
+      - created_at
+      - description
+      - id
+      - interests
+      - owner
+      - published_at
+      - skills
+      - status
+      - title
+      - updated_at
+      - weekly_time_commitment_hours
+    OpportunityApplicantList:
+      type: object
+      properties:
+        count:
+          type: integer
+        next:
+          type: string
+          format: uri
+          nullable: true
+        previous:
+          type: string
+          format: uri
+          nullable: true
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpportunityApplication'
+        opportunity:
+          $ref: '#/components/schemas/OpportunityMetadata'
+      required:
+      - count
+      - next
+      - opportunity
+      - previous
+      - results
+    OpportunityApplication:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        applicant:
+          allOf:
+          - $ref: '#/components/schemas/ApplicationApplicant'
+          readOnly: true
+        message:
+          type: string
+          readOnly: true
+          nullable: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status17cEnum'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - applicant
+      - created_at
+      - id
+      - message
+      - status
+      - updated_at
+    OpportunityCreate:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          description: HTML is stored as-is. API endpoints must sanitize allowed tags,
+            attributes, and links before accepting or rendering this content.
+        category:
+          $ref: '#/components/schemas/CategoryEnum'
+        weekly_time_commitment_hours:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+        skills:
+          type: array
+          items:
+            type: integer
+        interests:
+          type: array
+          items:
+            type: integer
+      required:
+      - category
+      - title
+      - weekly_time_commitment_hours
+    OpportunityDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        owner:
+          allOf:
+          - $ref: '#/components/schemas/OpportunityOwner'
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+          description: HTML is stored as-is. API endpoints must sanitize allowed tags,
+            attributes, and links before accepting or rendering this content.
+        category:
+          allOf:
+          - $ref: '#/components/schemas/CategoryEnum'
+          readOnly: true
+        weekly_time_commitment_hours:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status1efEnum'
+          readOnly: true
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpportunitySkill'
+          readOnly: true
+        interests:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpportunityInterest'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        published_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        closed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        current_user_application:
+          allOf:
+          - $ref: '#/components/schemas/CurrentUserApplication'
+          nullable: true
+          readOnly: true
+      required:
+      - category
+      - closed_at
+      - created_at
+      - current_user_application
+      - description
+      - id
+      - interests
+      - owner
+      - published_at
+      - skills
+      - status
+      - title
+      - updated_at
+      - weekly_time_commitment_hours
+    OpportunityInterest:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 100
+      required:
+      - id
+      - name
+    OpportunityMetadata:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status1efEnum'
+          readOnly: true
+      required:
+      - id
+      - status
+      - title
+    OpportunityModerationHistory:
+      type: object
+      properties:
+        id:
+          type: integer
+        actor_id:
+          type: integer
+        target_opportunity_id:
+          type: integer
+        organization_id:
+          type: integer
+        action:
+          $ref: '#/components/schemas/OpportunityModerationHistoryActionEnum'
+        reason:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - action
+      - actor_id
+      - created_at
+      - id
+      - organization_id
+      - reason
+      - target_opportunity_id
+    OpportunityModerationHistoryActionEnum:
+      enum:
+      - suspend
+      - restore
+      type: string
+      description: |-
+        * `suspend` - Suspend
+        * `restore` - Restore
+    OpportunityOwner:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        first_name:
+          type: string
+          readOnly: true
+        last_name:
+          type: string
+          readOnly: true
+      required:
+      - first_name
+      - id
+      - last_name
+    OpportunitySkill:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 100
+      required:
+      - id
+      - name
+    OpportunityUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          description: HTML is stored as-is. API endpoints must sanitize allowed tags,
+            attributes, and links before accepting or rendering this content.
+        category:
+          $ref: '#/components/schemas/CategoryEnum'
+        weekly_time_commitment_hours:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+        skills:
+          type: array
+          items:
+            type: integer
+        interests:
+          type: array
+          items:
+            type: integer
+      required:
+      - title
+    Organization:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        slug:
+          type: string
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
+      required:
+      - id
+      - name
+      - slug
+    OrganizationManagement:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 255
+        slug:
+          type: string
+          maxLength: 255
+          pattern: ^[-a-zA-Z0-9_]+$
+        is_active:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - is_active
+      - name
+      - slug
+      - updated_at
+    PaginatedModeratedUserList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModeratedUser'
+    PaginatedMyApplicationList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/MyApplication'
+    PaginatedOpportunityApplicantListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/OpportunityApplicantList'
+    PaginatedOpportunityList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Opportunity'
+    PaginatedPublicProfileSummaryList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicProfileSummary'
+    PaginatedRegistrationReviewList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/RegistrationReview'
+    PaginatedSupportTicketListList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupportTicketList'
+    PasswordResetConfirm:
+      type: object
+      properties:
+        uid:
+          type: string
+        token:
+          type: string
+        new_password:
+          type: string
+          writeOnly: true
+      required:
+      - new_password
+      - token
+      - uid
+    PasswordResetRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+      required:
+      - email
+    PatchedAccount:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+          title: نام
+          maxLength: 150
+        last_name:
+          type: string
+          title: نام خانوادگی
+          maxLength: 150
+        date_joined:
+          type: string
+          format: date-time
+          readOnly: true
+          title: تاریخ پیوستن
+    PatchedOpportunityUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+          description: HTML is stored as-is. API endpoints must sanitize allowed tags,
+            attributes, and links before accepting or rendering this content.
+        category:
+          $ref: '#/components/schemas/CategoryEnum'
+        weekly_time_commitment_hours:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+        skills:
+          type: array
+          items:
+            type: integer
+        interests:
+          type: array
+          items:
+            type: integer
+    PatchedOrganizationManagement:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 255
+        slug:
+          type: string
+          maxLength: 255
+          pattern: ^[-a-zA-Z0-9_]+$
+        is_active:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedPortfolioItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        url:
+          oneOf:
+          - type: string
+            format: uri
+          - type: string
+            maxLength: 0
+        item_type:
+          $ref: '#/components/schemas/ItemTypeEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedProfile:
+      type: object
+      properties:
+        headline:
+          type: string
+          maxLength: 220
+        bio:
+          type: string
+        github_url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 200
+          - type: string
+            maxLength: 0
+        linkedin_url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 200
+          - type: string
+            maxLength: 0
+        university:
+          type: string
+          maxLength: 255
+        major:
+          type: string
+          nullable: true
+        start_year:
+          type: integer
+          minimum: 1
+          nullable: true
+        graduation_year:
+          type: integer
+          minimum: 1
+          nullable: true
+        is_currently_studying:
+          type: boolean
+        weekly_available_hours:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedSupportAccountUpdate:
+      type: object
+      properties:
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+    PortfolioItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        url:
+          oneOf:
+          - type: string
+            format: uri
+          - type: string
+            maxLength: 0
+        item_type:
+          $ref: '#/components/schemas/ItemTypeEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - title
+      - updated_at
+    PortfolioItemType:
+      type: object
+      properties:
+        value:
+          type: string
+        english_name:
+          type: string
+        persian_name:
+          type: string
+      required:
+      - english_name
+      - persian_name
+      - value
+    PriorityEnum:
+      enum:
+      - normal
+      - high
+      - urgent
+      type: string
+      description: |-
+        * `normal` - Normal
+        * `high` - High
+        * `urgent` - Urgent
+    ProficiencyLevelEnum:
+      enum:
+      - beginner
+      - intermediate
+      - advanced
+      - expert
+      type: string
+      description: |-
+        * `beginner` - Beginner
+        * `intermediate` - Intermediate
+        * `advanced` - Advanced
+        * `expert` - Expert
+    Profile:
+      type: object
+      properties:
+        headline:
+          type: string
+          maxLength: 220
+        bio:
+          type: string
+        github_url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 200
+          - type: string
+            maxLength: 0
+        linkedin_url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 200
+          - type: string
+            maxLength: 0
+        university:
+          type: string
+          maxLength: 255
+        major:
+          type: string
+          nullable: true
+        start_year:
+          type: integer
+          minimum: 1
+          nullable: true
+        graduation_year:
+          type: integer
+          minimum: 1
+          nullable: true
+        is_currently_studying:
+          type: boolean
+        weekly_available_hours:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - updated_at
+    PublicInterest:
+      type: object
+      properties:
+        name:
+          type: string
+      required:
+      - name
+    PublicPortfolioItem:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 200
+          - type: string
+            maxLength: 0
+        item_type:
+          $ref: '#/components/schemas/ItemTypeEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - title
+    PublicProfileDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        first_name:
+          type: string
+          title: نام
+          maxLength: 150
+        last_name:
+          type: string
+          title: نام خانوادگی
+          maxLength: 150
+        date_joined:
+          type: string
+          format: date-time
+          title: تاریخ پیوستن
+        profile:
+          allOf:
+          - $ref: '#/components/schemas/PublicProfileFields'
+          nullable: true
+          readOnly: true
+        skills:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicSkill'
+          readOnly: true
+        interests:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicInterest'
+          readOnly: true
+        portfolio:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicPortfolioItem'
+          readOnly: true
+      required:
+      - id
+      - interests
+      - portfolio
+      - profile
+      - skills
+    PublicProfileFields:
+      type: object
+      properties:
+        headline:
+          type: string
+          maxLength: 220
+        bio:
+          type: string
+        github_url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 200
+          - type: string
+            maxLength: 0
+        linkedin_url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 200
+          - type: string
+            maxLength: 0
+        university:
+          type: string
+          maxLength: 255
+        major:
+          type: string
+          readOnly: true
+        start_year:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+        graduation_year:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 1
+          format: int64
+          nullable: true
+        is_currently_studying:
+          type: boolean
+        weekly_available_hours:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+      required:
+      - major
+    PublicProfileSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        first_name:
+          type: string
+          title: نام
+          maxLength: 150
+        last_name:
+          type: string
+          title: نام خانوادگی
+          maxLength: 150
+        headline:
+          type: string
+        university:
+          type: string
+        major:
+          type: string
+          nullable: true
+        start_year:
+          type: integer
+          nullable: true
+        graduation_year:
+          type: integer
+          nullable: true
+        is_currently_studying:
+          type: boolean
+        bio:
+          type: string
+          readOnly: true
+        skills:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        interests:
+          type: array
+          items:
+            type: string
+          readOnly: true
+      required:
+      - bio
+      - graduation_year
+      - headline
+      - id
+      - interests
+      - is_currently_studying
+      - major
+      - skills
+      - start_year
+      - university
+    PublicSkill:
+      type: object
+      properties:
+        name:
+          type: string
+        proficiency_level:
+          oneOf:
+          - $ref: '#/components/schemas/ProficiencyLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+      required:
+      - name
+    Registration:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          writeOnly: true
+        first_name:
+          type: string
+        last_name:
+          type: string
+        organization:
+          type: integer
+      required:
+      - email
+      - first_name
+      - last_name
+      - organization
+      - password
+    RegistrationRejection:
+      type: object
+      properties:
+        rejection_reason:
+          type: string
+          maxLength: 500
+    RegistrationReview:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        first_name:
+          type: string
+          readOnly: true
+          title: نام
+        last_name:
+          type: string
+          readOnly: true
+          title: نام خانوادگی
+        organization:
+          type: integer
+          readOnly: true
+          nullable: true
+        approval_status:
+          allOf:
+          - $ref: '#/components/schemas/ApprovalStatusEnum'
+          readOnly: true
+        email_verified:
+          type: boolean
+          readOnly: true
+        reviewed_by:
+          type: integer
+          readOnly: true
+        reviewed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        rejection_reason:
+          type: string
+          readOnly: true
+        date_joined:
+          type: string
+          format: date-time
+          readOnly: true
+          title: تاریخ پیوستن
+      required:
+      - approval_status
+      - date_joined
+      - email
+      - email_verified
+      - first_name
+      - id
+      - last_name
+      - organization
+      - rejection_reason
+      - reviewed_at
+      - reviewed_by
+    RoleEnum:
+      enum:
+      - global_admin
+      - organization_support
+      - member
+      type: string
+      description: |-
+        * `global_admin` - Global Admin
+        * `organization_support` - Organization Support
+        * `member` - Member
+    Skill:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 100
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+    Status17cEnum:
+      enum:
+      - pending
+      - accepted
+      - rejected
+      - withdrawn
+      type: string
+      description: |-
+        * `pending` - Pending
+        * `accepted` - Accepted
+        * `rejected` - Rejected
+        * `withdrawn` - Withdrawn
+    Status1efEnum:
+      enum:
+      - draft
+      - published
+      - closed
+      type: string
+      description: |-
+        * `draft` - Draft
+        * `published` - Published
+        * `closed` - Closed
+    Status2b7Enum:
+      enum:
+      - open
+      - in_progress
+      - waiting_for_user
+      - resolved
+      - closed
+      type: string
+      description: |-
+        * `open` - Open
+        * `in_progress` - In progress
+        * `waiting_for_user` - Waiting for user
+        * `resolved` - Resolved
+        * `closed` - Closed
+    SupportAccount:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        first_name:
+          type: string
+          readOnly: true
+          title: نام
+        last_name:
+          type: string
+          readOnly: true
+          title: نام خانوادگی
+        role:
+          allOf:
+          - $ref: '#/components/schemas/RoleEnum'
+          readOnly: true
+        organization_id:
+          type: integer
+          readOnly: true
+        organization_name:
+          type: string
+          readOnly: true
+        email_verified:
+          type: boolean
+          readOnly: true
+        approval_status:
+          allOf:
+          - $ref: '#/components/schemas/ApprovalStatusEnum'
+          readOnly: true
+        moderation_status:
+          allOf:
+          - $ref: '#/components/schemas/ModerationStatusEnum'
+          readOnly: true
+        support_account_enabled:
+          type: boolean
+          readOnly: true
+        is_active:
+          type: boolean
+          readOnly: true
+          title: فعال
+          description: نشان می‌دهد که آیا این کاربر اجازهٔ فعالیت دارد یا خیر. به
+            جای حذف کاربر این تیک را بردارید.
+        date_joined:
+          type: string
+          format: date-time
+          readOnly: true
+          title: تاریخ پیوستن
+      required:
+      - approval_status
+      - date_joined
+      - email
+      - email_verified
+      - first_name
+      - id
+      - is_active
+      - last_name
+      - moderation_status
+      - organization_id
+      - organization_name
+      - role
+      - support_account_enabled
+    SupportAccountCreate:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+        organization:
+          type: integer
+      required:
+      - email
+      - first_name
+      - last_name
+      - organization
+    SupportAccountUpdate:
+      type: object
+      properties:
+        first_name:
+          type: string
+          maxLength: 150
+        last_name:
+          type: string
+          maxLength: 150
+    SupportSpecialization:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        ticket_type:
+          allOf:
+          - $ref: '#/components/schemas/SupportTicketType'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - ticket_type
+    SupportSpecializationCreate:
+      type: object
+      properties:
+        ticket_type:
+          type: integer
+      required:
+      - ticket_type
+    SupportTicketAssignment:
+      type: object
+      properties:
+        assigned_to:
+          type: integer
+          nullable: true
+      required:
+      - assigned_to
+    SupportTicketCreate:
+      type: object
+      properties:
+        subject:
+          type: string
+          maxLength: 200
+        ticket_type:
+          type: integer
+        description:
+          type: string
+          maxLength: 10000
+      required:
+      - description
+      - subject
+      - ticket_type
+    SupportTicketDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        created_by_id:
+          type: integer
+          readOnly: true
+        assigned_to_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        subject:
+          type: string
+          readOnly: true
+        ticket_type:
+          allOf:
+          - $ref: '#/components/schemas/TicketType'
+          readOnly: true
+        priority:
+          allOf:
+          - $ref: '#/components/schemas/PriorityEnum'
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status2b7Enum'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        resolved_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        closed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        organization_id:
+          type: integer
+          readOnly: true
+        created_by:
+          allOf:
+          - $ref: '#/components/schemas/SupportTicketParticipant'
+          readOnly: true
+        assigned_to:
+          allOf:
+          - $ref: '#/components/schemas/SupportTicketParticipant'
+          readOnly: true
+          nullable: true
+        description:
+          type: string
+          readOnly: true
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupportTicketMessage'
+          readOnly: true
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupportTicketEvent'
+          readOnly: true
+      required:
+      - assigned_to
+      - assigned_to_id
+      - closed_at
+      - created_at
+      - created_by
+      - created_by_id
+      - description
+      - events
+      - id
+      - messages
+      - organization_id
+      - priority
+      - resolved_at
+      - status
+      - subject
+      - ticket_type
+      - updated_at
+    SupportTicketEvent:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        event_type:
+          allOf:
+          - $ref: '#/components/schemas/EventTypeEnum'
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - description
+      - event_type
+      - id
+    SupportTicketList:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        created_by_id:
+          type: integer
+          readOnly: true
+        assigned_to_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        subject:
+          type: string
+          readOnly: true
+        ticket_type:
+          allOf:
+          - $ref: '#/components/schemas/TicketType'
+          readOnly: true
+        priority:
+          allOf:
+          - $ref: '#/components/schemas/PriorityEnum'
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/Status2b7Enum'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        resolved_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        closed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - assigned_to_id
+      - closed_at
+      - created_at
+      - created_by_id
+      - id
+      - priority
+      - resolved_at
+      - status
+      - subject
+      - ticket_type
+      - updated_at
+    SupportTicketMessage:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        sender_id:
+          type: integer
+          readOnly: true
+        sender_name:
+          type: string
+          readOnly: true
+        message:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - message
+      - sender_id
+      - sender_name
+    SupportTicketMessageCreate:
+      type: object
+      properties:
+        message:
+          type: string
+          maxLength: 10000
+      required:
+      - message
+    SupportTicketParticipant:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        first_name:
+          type: string
+          readOnly: true
+          title: نام
+        last_name:
+          type: string
+          readOnly: true
+          title: نام خانوادگی
+        role:
+          allOf:
+          - $ref: '#/components/schemas/RoleEnum'
+          readOnly: true
+      required:
+      - first_name
+      - id
+      - last_name
+      - role
+    SupportTicketType:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        slug:
+          type: string
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
+        description:
+          type: string
+          readOnly: true
+        is_active:
+          type: boolean
+          readOnly: true
+      required:
+      - description
+      - id
+      - is_active
+      - name
+      - slug
+    SuspendUser:
+      type: object
+      properties:
+        suspended_until:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          maxLength: 500
+      required:
+      - reason
+      - suspended_until
+    TicketType:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        slug:
+          type: string
+          readOnly: true
+          pattern: ^[-a-zA-Z0-9_]+$
+        description:
+          type: string
+          readOnly: true
+      required:
+      - description
+      - id
+      - name
+      - slug
+    UserInterest:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        interest:
+          allOf:
+          - $ref: '#/components/schemas/Interest'
+          readOnly: true
+        name:
+          type: string
+          writeOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - interest
+      - name
+    UserModerationHistory:
+      type: object
+      properties:
+        id:
+          type: integer
+        actor_id:
+          type: integer
+          nullable: true
+        target_user_id:
+          type: integer
+        organization_id:
+          type: integer
+          nullable: true
+        action:
+          $ref: '#/components/schemas/UserModerationHistoryActionEnum'
+        reason:
+          type: string
+        suspension_until:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - action
+      - actor_id
+      - created_at
+      - id
+      - organization_id
+      - reason
+      - suspension_until
+      - target_user_id
+    UserModerationHistoryActionEnum:
+      enum:
+      - suspend
+      - unsuspend
+      - ban
+      type: string
+      description: |-
+        * `suspend` - Suspend
+        * `unsuspend` - Unsuspend
+        * `ban` - Ban
+    UserSkill:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        skill:
+          allOf:
+          - $ref: '#/components/schemas/Skill'
+          readOnly: true
+        name:
+          type: string
+          writeOnly: true
+        proficiency_level:
+          oneOf:
+          - $ref: '#/components/schemas/ProficiencyLevelEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - id
+      - name
+      - skill
+    VerificationRequiredResponse:
+      type: object
+      properties:
+        code:
+          type: string
+        detail:
+          type: string
+        email:
+          type: string
+          format: email
+      required:
+      - code
+      - detail
+      - email

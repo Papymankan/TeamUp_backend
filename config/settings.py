@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "apps.users.apps.UsersConfig",
     "apps.opportunities.apps.OpportunitiesConfig",
     "apps.applications.apps.ApplicationsConfig",
+    "apps.support.apps.SupportConfig",
     "apps.recommendations.apps.RecommendationsConfig",
 ]
 
@@ -160,7 +161,7 @@ CSRF_COOKIE_SECURE = not DEBUG
 
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "apps.users.authentication.ActiveUserJWTAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
@@ -265,6 +266,9 @@ def resolve_frontend_url(value, debug):
         and not frontend_is_loopback
         and frontend_url_parts.username is None
         and frontend_url_parts.password is None
+        and not frontend_url_parts.path
+        and not frontend_url_parts.query
+        and not frontend_url_parts.fragment
     )
     return frontend_url if is_deployed_https_url else None
 

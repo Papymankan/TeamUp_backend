@@ -6,7 +6,7 @@ from rest_framework import serializers
 
 from apps.applications.models import Application
 from apps.users.models import Interest, PortfolioItem, Skill
-from .models import Opportunity
+from .models import Opportunity, OpportunityModerationAction
 
 
 ALLOWED_TAGS = {
@@ -121,11 +121,24 @@ class OpportunityCreateSerializer(StrictOpportunityInputMixin, serializers.Model
     def validate_description(self, value):
         return sanitize_description(value)
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if self.context["request"].user.organization_id is None:
+            raise serializers.ValidationError(
+                {
+                    "organization": (
+                        "برای ایجاد فرصت باید به یک سازمان متصل باشید."
+                    )
+                }
+            )
+        return attrs
+
     def create(self, validated_data):
         skills = validated_data.pop("skills", [])
         interests = validated_data.pop("interests", [])
         opportunity = Opportunity.objects.create(
             owner=self.context["request"].user,
+            organization=self.context["request"].user.organization,
             status=Opportunity.Status.DRAFT,
             **validated_data,
         )
@@ -218,6 +231,18 @@ class OpportunitySerializer(serializers.ModelSerializer):
             "closed_at",
         )
         read_only_fields = fields
+
+
+class OpportunityModerationHistorySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    actor_id = serializers.IntegerField()
+    target_opportunity_id = serializers.IntegerField()
+    organization_id = serializers.IntegerField()
+    action = serializers.ChoiceField(
+        choices=OpportunityModerationAction.Action.choices
+    )
+    reason = serializers.CharField()
+    created_at = serializers.DateTimeField()
 
 
 class CurrentUserApplicationSerializer(serializers.ModelSerializer):

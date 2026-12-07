@@ -14,9 +14,18 @@ class Opportunity(models.Model):
         PUBLISHED = "published", "Published"
         CLOSED = "closed", "Closed"
 
+    class ModerationStatus(models.TextChoices):
+        NORMAL = "normal", "Normal"
+        SUSPENDED = "suspended", "Suspended"
+
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
+        related_name="opportunities",
+    )
+    organization = models.ForeignKey(
+        "users.Organization",
+        on_delete=models.PROTECT,
         related_name="opportunities",
     )
     title = models.CharField(max_length=200)
@@ -41,6 +50,20 @@ class Opportunity(models.Model):
         choices=Status.choices,
         default=Status.DRAFT,
     )
+    moderation_status = models.CharField(
+        max_length=16,
+        choices=ModerationStatus.choices,
+        default=ModerationStatus.NORMAL,
+        db_index=True,
+    )
+    moderation_reason = models.CharField(max_length=500, blank=True)
+    suspended_at = models.DateTimeField(null=True, blank=True)
+    pre_moderation_status = models.CharField(
+        max_length=9,
+        choices=Status.choices,
+        null=True,
+        blank=True,
+    )
     skills = models.ManyToManyField(
         "users.Skill",
         related_name="opportunities",
@@ -64,5 +87,42 @@ class Opportunity(models.Model):
             )
         ]
 
+    def save(self, *args, **kwargs):
+        if not getattr(self, "organization_id", None) and getattr(self, "owner_id", None):
+            self.organization_id = self.owner.organization_id
+        if not getattr(self, "organization_id", None):
+            raise ValueError(
+                "برای ایجاد فرصت، صاحب فرصت باید به یک سازمان متصل باشد."
+            )
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.title
+
+
+class OpportunityModerationAction(models.Model):
+    class Action(models.TextChoices):
+        SUSPEND = "suspend", "Suspend"
+        RESTORE = "restore", "Restore"
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="performed_opportunity_moderation_actions",
+    )
+    target = models.ForeignKey(
+        Opportunity,
+        on_delete=models.PROTECT,
+        related_name="moderation_actions",
+    )
+    organization = models.ForeignKey(
+        "users.Organization",
+        on_delete=models.PROTECT,
+        related_name="opportunity_moderation_actions",
+    )
+    action = models.CharField(max_length=16, choices=Action.choices)
+    reason = models.CharField(max_length=500)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]

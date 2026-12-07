@@ -1,4 +1,5 @@
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, serializers, status
@@ -8,6 +9,12 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.opportunities.models import Opportunity
+from apps.users.models import User
+from apps.users.organization_isolation import (
+    filter_applications_for_user,
+    filter_opportunities_for_user,
+)
+from apps.users.permissions import IsMember
 from apps.users.pagination import PublicProfilePagination
 from .email_utils import send_application_status_email
 from .models import Application
@@ -20,7 +27,7 @@ from .serializers import (
 
 
 class ApplyToOpportunityView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsMember]
     serializer_class = ApplicationCreateSerializer
 
     @extend_schema(
@@ -34,9 +41,19 @@ class ApplyToOpportunityView(APIView):
         try:
             with transaction.atomic():
                 opportunity = get_object_or_404(
-                    Opportunity.objects.select_for_update(),
+                    filter_opportunities_for_user(
+                        Opportunity.objects.select_for_update(),
+                        request.user,
+                    ),
                     pk=pk,
                 )
+                if (
+                    opportunity.moderation_status
+                    == Opportunity.ModerationStatus.SUSPENDED
+                ):
+                    raise serializers.ValidationError(
+                        {"opportunity": "این فرصت تعلیق‌شده است."}
+                    )
                 if opportunity.status != Opportunity.Status.PUBLISHED:
                     raise serializers.ValidationError(
                         {"opportunity": "فقط فرصت‌های منتشرشده درخواست می‌پذیرند."}
@@ -103,9 +120,15 @@ class MyApplicationListView(generics.ListAPIView):
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self):
-        queryset = Application.objects.filter(
-            applicant=self.request.user,
-        ).select_related("opportunity")
+        role = getattr(self.request.user, "role", None)
+        if role == User.Role.MEMBER:
+            queryset = Application.objects.filter(applicant=self.request.user)
+        else:
+            queryset = filter_applications_for_user(
+                Application.objects.all(),
+                self.request.user,
+            )
+        queryset = queryset.select_related("opportunity")
         status_value = self.request.query_params.get("status")
         if status_value:
             if status_value not in Application.Status.values:
@@ -133,10 +156,23 @@ class OpportunityApplicantListView(generics.ListAPIView):
 
     def get_queryset(self):
         self.opportunity = get_object_or_404(
-            Opportunity.objects.only("id", "title", "status", "owner_id"),
+            filter_opportunities_for_user(
+                Opportunity.objects.only(
+                    "id",
+                    "title",
+                    "status",
+                    "owner_id",
+                    "organization_id",
+                ),
+                self.request.user,
+            ),
             pk=self.kwargs["pk"],
         )
-        if self.opportunity.owner_id != self.request.user.pk:
+        role = getattr(self.request.user, "role", None)
+        if (
+            role == User.Role.MEMBER
+            and self.opportunity.owner_id != self.request.user.pk
+        ):
             raise PermissionDenied("فقط صاحب فرصت می‌تواند درخواست‌های آن را ببیند.")
         return (
             Application.objects.filter(opportunity=self.opportunity)
@@ -161,15 +197,30 @@ class ApplicationStatusActionView(APIView):
 
     def post(self, request, pk):
         with transaction.atomic():
+            role = getattr(request.user, "role", None)
+            if role == User.Role.ORGANIZATION_SUPPORT:
+                scoped_applications = Application.objects.filter(
+                    opportunity__organization_id=request.user.organization_id
+                )
+            elif role == User.Role.GLOBAL_ADMIN:
+                scoped_applications = Application.objects.all()
+            else:
+                scoped_applications = Application.objects.filter(
+                    Q(opportunity__organization_id=request.user.organization_id)
+                    | Q(applicant=request.user)
+                )
             application = get_object_or_404(
-                Application.objects.select_for_update().select_related(
+                scoped_applications.select_for_update().select_related(
                     "opportunity",
                     "applicant",
                 ),
                 pk=pk,
             )
             opportunity = get_object_or_404(
-                Opportunity.objects.select_for_update(),
+                filter_opportunities_for_user(
+                    Opportunity.objects.select_for_update(),
+                    request.user,
+                ),
                 pk=application.opportunity_id,
             )
 
@@ -205,6 +256,14 @@ class ApplicationStatusActionView(APIView):
             ):
                 raise serializers.ValidationError(
                     {"opportunity": "فقط درخواست‌های فرصت منتشرشده قابل پذیرش هستند."}
+                )
+            if (
+                opportunity.moderation_status
+                == Opportunity.ModerationStatus.SUSPENDED
+                and self.action == Application.Status.ACCEPTED
+            ):
+                raise serializers.ValidationError(
+                    {"opportunity": "فرصت تعلیق‌شده قابل پذیرش درخواست نیست."}
                 )
 
             application.status = self.action

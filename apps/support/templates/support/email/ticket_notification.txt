@@ -1,0 +1,11 @@
+{{ heading }}
+
+{{ introduction }}
+
+شماره درخواست: #{{ ticket_id }}
+موضوع: {{ ticket_subject }}
+
+{{ message_text }}
+
+با احترام،
+تیم TeamUp

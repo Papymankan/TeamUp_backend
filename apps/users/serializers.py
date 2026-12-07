@@ -11,14 +11,18 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken, TokenError
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.exceptions import AuthenticationFailed
 
 from .models import (
     Interest,
     Major,
+    Organization,
     PortfolioItem,
     Profile,
     Skill,
     User,
+    UserModerationAction,
     UserInterest,
     UserSkill,
     normalize_name,
@@ -72,7 +76,10 @@ class AccountSerializer(StrictInputMixin, serializers.ModelSerializer):
         email = validated_data.get("email")
         try:
             with transaction.atomic():
-                return super().update(instance, validated_data)
+                for field, value in validated_data.items():
+                    setattr(instance, field, value)
+                instance.save(update_fields=validated_data.keys())
+                return instance
         except IntegrityError as error:
             if email and User.objects.filter(email__iexact=email).exclude(
                 pk=instance.pk
@@ -92,10 +99,23 @@ class RegistrationSerializer(StrictInputMixin, serializers.ModelSerializer):
     )
     first_name = serializers.CharField(required=True, allow_blank=False)
     last_name = serializers.CharField(required=True, allow_blank=False)
+    organization = serializers.PrimaryKeyRelatedField(
+        queryset=Organization.objects.filter(is_active=True),
+        error_messages={
+            "does_not_exist": "سازمان انتخاب‌شده معتبر نیست.",
+            "incorrect_type": "شناسه سازمان معتبر نیست.",
+        },
+    )
 
     class Meta:
         model = User
-        fields = ("email", "password", "first_name", "last_name")
+        fields = (
+            "email",
+            "password",
+            "first_name",
+            "last_name",
+            "organization",
+        )
 
     def validate_email(self, value):
         email = normalize_email(value)
@@ -121,9 +141,20 @@ class RegistrationSerializer(StrictInputMixin, serializers.ModelSerializer):
         password = validated_data.pop("password")
         try:
             with transaction.atomic():
+                organization = Organization.objects.select_for_update().get(
+                    pk=validated_data["organization"].pk
+                )
+                if not organization.is_active:
+                    raise serializers.ValidationError(
+                        {"organization": "سازمان انتخاب‌شده غیرفعال است."}
+                    )
+                validated_data["organization"] = organization
                 return User.objects.create_user(
                     password=password,
                     is_active=False,
+                    email_verified=False,
+                    approval_status=User.ApprovalStatus.PENDING,
+                    role=User.Role.MEMBER,
                     **validated_data,
                 )
         except IntegrityError as error:
@@ -143,9 +174,14 @@ class LoginSerializer(StrictInputMixin, serializers.Serializer):
     )
 
     def validate(self, attrs):
+        email = normalize_email(attrs["email"])
+        user = User.objects.filter(email__iexact=email).first()
+        if user is not None:
+            user.reconcile_suspension_expiration(save=True)
+
         user = authenticate(
             request=self.context.get("request"),
-            username=normalize_email(attrs["email"]),
+            username=email,
             password=attrs["password"],
         )
         if user is None:
@@ -621,3 +657,130 @@ class PublicProfileSearchSerializer(serializers.Serializer):
     year = serializers.IntegerField(required=False, min_value=1)
     skill = serializers.CharField(required=False, allow_blank=True)
     interest = serializers.CharField(required=False, allow_blank=True)
+
+
+class OrganizationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Organization
+        fields = ("id", "name", "slug")
+        read_only_fields = fields
+
+
+class RegistrationReviewSerializer(serializers.ModelSerializer):
+    reviewed_by = serializers.PrimaryKeyRelatedField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = (
+            "id",
+            "email",
+            "first_name",
+            "last_name",
+            "organization",
+            "approval_status",
+            "email_verified",
+            "reviewed_by",
+            "reviewed_at",
+            "rejection_reason",
+            "date_joined",
+        )
+        read_only_fields = fields
+
+
+class RegistrationRejectionSerializer(StrictInputMixin, serializers.Serializer):
+    rejection_reason = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=500,
+        trim_whitespace=True,
+    )
+
+
+class ActiveTokenRefreshSerializer(TokenRefreshSerializer):
+    def validate(self, attrs):
+        refresh = RefreshToken(attrs["refresh"])
+        user_id = refresh.get(api_settings.USER_ID_CLAIM)
+        if user_id is None:
+            raise serializers.ValidationError(
+                "توکن نوسازی معتبر نیست."
+            )
+        try:
+            user = User.objects.get(pk=user_id)
+        except User.DoesNotExist as error:
+            raise serializers.ValidationError(
+                "توکن نوسازی معتبر نیست."
+            ) from error
+        changed = user.reconcile_suspension_expiration(save=True)
+        if changed:
+            user.refresh_from_db()
+        if not user.is_active or not user.should_be_active():
+            raise AuthenticationFailed(
+                "حساب کاربری فعال نیست یا ثبت‌نام تأیید نشده است.",
+                code="user_inactive",
+            )
+        data = super().validate(attrs)
+        return data
+
+
+class SuspendUserSerializer(StrictInputMixin, serializers.Serializer):
+    suspended_until = serializers.DateTimeField()
+    reason = serializers.CharField(max_length=500, trim_whitespace=True)
+
+    def validate_suspended_until(self, value):
+        from django.utils import timezone
+
+        if value <= timezone.now():
+            raise serializers.ValidationError(
+                "زمان پایان تعلیق باید در آینده باشد."
+            )
+        return value
+
+    def validate_reason(self, value):
+        if not value.strip():
+            raise serializers.ValidationError("دلیل تعلیق الزامی است.")
+        return value.strip()
+
+
+class ModerationReasonSerializer(StrictInputMixin, serializers.Serializer):
+    reason = serializers.CharField(
+        max_length=500,
+        trim_whitespace=True,
+        required=True,
+        allow_blank=False,
+    )
+
+    def validate_reason(self, value):
+        if not value.strip():
+            raise serializers.ValidationError("دلیل الزامی است.")
+        return value.strip()
+
+
+class ModeratedUserSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = (
+            "id",
+            "email",
+            "first_name",
+            "last_name",
+            "role",
+            "organization",
+            "email_verified",
+            "approval_status",
+            "moderation_status",
+            "suspended_until",
+            "moderation_reason",
+            "is_active",
+        )
+        read_only_fields = fields
+
+
+class UserModerationHistorySerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    actor_id = serializers.IntegerField(allow_null=True)
+    target_user_id = serializers.IntegerField()
+    organization_id = serializers.IntegerField(allow_null=True)
+    action = serializers.ChoiceField(choices=UserModerationAction.Action.choices)
+    reason = serializers.CharField()
+    suspension_until = serializers.DateTimeField(allow_null=True)
+    created_at = serializers.DateTimeField()

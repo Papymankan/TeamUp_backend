@@ -9,7 +9,7 @@ from .models import User
 class UserCreationForm(DjangoUserCreationForm):
     class Meta(DjangoUserCreationForm.Meta):
         model = User
-        fields = ("email", "first_name", "last_name")
+        fields = ("email", "first_name", "last_name", "role", "organization")
 
 
 class UserChangeForm(DjangoUserChangeForm):

@@ -133,8 +133,8 @@ class PublicProfileAPITests(TestCase):
         missing_response = self.client.get("/api/users/999999/")
         self.assertEqual(missing_response.status_code, 404)
 
-        self.target.is_active = False
-        self.target.save(update_fields=("is_active",))
+        self.target.email_verified = False
+        self.target.save(update_fields=("email_verified",))
         inactive_response = self.client.get(f"/api/users/{self.target.pk}/")
         self.assertEqual(inactive_response.status_code, 404)
 
@@ -153,11 +153,8 @@ class PublicProfileAPITests(TestCase):
         detail_response = anonymous_client.get(f"/api/users/{self.target.pk}/")
         list_response = anonymous_client.get("/api/users/")
 
-        self.assertEqual(detail_response.status_code, 200)
-        self.assertEqual(detail_response.data["id"], self.target.pk)
-        self.assertNotIn("email", detail_response.data)
-        self.assertNotIn("password", detail_response.data)
-        self.assertEqual(list_response.status_code, 200)
+        self.assertEqual(detail_response.status_code, 401)
+        self.assertEqual(list_response.status_code, 401)
 
 
 class PublicProfileSearchTests(TestCase):
@@ -210,8 +207,8 @@ class PublicProfileSearchTests(TestCase):
             major="Computer Science",
             start_year=2019,
         )
-        self.inactive.is_active = False
-        self.inactive.save(update_fields=("is_active",))
+        self.inactive.email_verified = False
+        self.inactive.save(update_fields=("email_verified",))
 
         self.without_profile = self._create_user(
             "no-profile@example.com",
@@ -261,18 +258,17 @@ class PublicProfileSearchTests(TestCase):
                 response = self.client.get("/api/users/", {"search": term})
                 self.assertEqual(self._ids(response), {self.alice.pk})
 
-    def test_anonymous_users_can_search_and_filter_public_profiles(self):
+    def test_anonymous_users_cannot_search_or_filter_public_profiles(self):
         anonymous_client = APIClient()
 
         search_response = anonymous_client.get("/api/users/", {"search": "Alice"})
-        self.assertEqual(self._ids(search_response), {self.alice.pk})
-        self.assertNotIn("email", search_response.data["results"][0])
+        self.assertEqual(search_response.status_code, 401)
 
         filter_response = anonymous_client.get(
             "/api/users/",
             {"university": "KNTU", "skill": "React"},
         )
-        self.assertEqual(self._ids(filter_response), {self.alice.pk})
+        self.assertEqual(filter_response.status_code, 401)
 
     def test_individual_filters_match_case_insensitively(self):
         cases = (

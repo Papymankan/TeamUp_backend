@@ -1,0 +1,74 @@
+from django.urls import path
+
+from .management_views import (
+    OrganizationActivateView,
+    OrganizationDeactivateView,
+    OrganizationDetailView,
+    OrganizationListCreateView,
+    OrganizationTicketTypeListView,
+    SupportAccountActivateView,
+    SupportAccountDeactivateView,
+    SupportAccountDetailView,
+    SupportAccountListCreateView,
+    SupportAccountSpecializationDeleteView,
+    SupportAccountSpecializationListCreateView,
+)
+
+
+urlpatterns = [
+    path(
+        "organizations/",
+        OrganizationListCreateView.as_view(),
+        name="admin-organization-list",
+    ),
+    path(
+        "organizations/<int:pk>/",
+        OrganizationDetailView.as_view(),
+        name="admin-organization-detail",
+    ),
+    path(
+        "organizations/<int:pk>/activate/",
+        OrganizationActivateView.as_view(),
+        name="admin-organization-activate",
+    ),
+    path(
+        "organizations/<int:pk>/deactivate/",
+        OrganizationDeactivateView.as_view(),
+        name="admin-organization-deactivate",
+    ),
+    path(
+        "organizations/<int:organization_id>/ticket-types/",
+        OrganizationTicketTypeListView.as_view(),
+        name="admin-organization-ticket-types",
+    ),
+    path(
+        "support-accounts/",
+        SupportAccountListCreateView.as_view(),
+        name="admin-support-account-list",
+    ),
+    path(
+        "support-accounts/<int:pk>/",
+        SupportAccountDetailView.as_view(),
+        name="admin-support-account-detail",
+    ),
+    path(
+        "support-accounts/<int:pk>/activate/",
+        SupportAccountActivateView.as_view(),
+        name="admin-support-account-activate",
+    ),
+    path(
+        "support-accounts/<int:pk>/deactivate/",
+        SupportAccountDeactivateView.as_view(),
+        name="admin-support-account-deactivate",
+    ),
+    path(
+        "support-accounts/<int:pk>/specializations/",
+        SupportAccountSpecializationListCreateView.as_view(),
+        name="admin-support-account-specializations",
+    ),
+    path(
+        "support-accounts/<int:pk>/specializations/<int:ticket_type_id>/",
+        SupportAccountSpecializationDeleteView.as_view(),
+        name="admin-support-account-specialization-delete",
+    ),
+]

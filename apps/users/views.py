@@ -7,24 +7,36 @@ from django.contrib.auth.tokens import default_token_generator
 from django.core import signing
 from django.core.cache import cache
 from django.db.models import Q
+from django.db import transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
-from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+    extend_schema_view,
+)
 from rest_framework import generics, serializers, status
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
+from rest_framework_simplejwt.views import TokenViewBase
 
 from .email_utils import password_reset_expiration_message, send_auth_email
+from .organization_isolation import filter_users_for_user
 from .models import (
     Interest,
     Major,
+    Organization,
     PortfolioItem,
     Profile,
     Skill,
+    UserModerationAction,
     UserInterest,
     UserSkill,
 )
@@ -41,14 +53,26 @@ from .serializers import (
     PasswordResetRequestSerializer,
     PortfolioItemSerializer,
     PortfolioItemTypeSerializer,
+    OrganizationSerializer,
     ProfileSerializer,
     PublicProfileDetailSerializer,
     PublicProfileSearchSerializer,
     PublicProfileSummarySerializer,
     RegistrationSerializer,
+    RegistrationReviewSerializer,
+    RegistrationRejectionSerializer,
+    ActiveTokenRefreshSerializer,
+    ModerationReasonSerializer,
+    ModeratedUserSerializer,
+    SuspendUserSerializer,
+    UserModerationHistorySerializer,
     SkillSerializer,
     UserInterestSerializer,
     UserSkillSerializer,
+)
+from .permissions import (
+    IsGlobalAdmin,
+    IsGlobalAdminOrOrganizationSupport,
 )
 
 
@@ -80,12 +104,20 @@ def token_response(user):
         raise serializers.ValidationError(
             "برای ورود ابتدا نشانی ایمیل خود را تأیید کنید."
         )
+    if not user.should_be_active():
+        raise serializers.ValidationError(
+            "حساب کاربری فعال نیست یا ثبت‌نام تأیید نشده است."
+        )
     refresh = RefreshToken.for_user(user)
     return {
         "user": AccountSerializer(user).data,
         "access": str(refresh.access_token),
         "refresh": str(refresh),
     }
+
+
+class ActiveTokenRefreshView(TokenViewBase):
+    serializer_class = ActiveTokenRefreshSerializer
 
 
 class RegistrationView(APIView):
@@ -244,17 +276,24 @@ class EmailVerificationView(APIView):
                 {"token": "پیوند تأیید ایمیل نامعتبر یا منقضی شده است."}
             ) from error
 
-        if user.is_active:
+        if user.email_verified:
             return Response(
                 {"detail": "نشانی ایمیل این حساب قبلاً تأیید شده است."}
             )
 
-        user.is_active = True
-        user.save(update_fields=("is_active",))
+        user.email_verified = True
+        user.save(update_fields=("email_verified",))
         logger.info("User email verified user_id=%s", user.pk)
-        return Response(
-            {"detail": "نشانی ایمیل با موفقیت تأیید شد. اکنون می‌توانید وارد شوید."}
-        )
+        if user.is_active:
+            detail = "نشانی ایمیل با موفقیت تأیید شد. اکنون می‌توانید وارد شوید."
+        elif user.approval_status == User.ApprovalStatus.REJECTED:
+            detail = "نشانی ایمیل تأیید شد، اما ثبت‌نام این حساب تأیید نشده است."
+        else:
+            detail = (
+                "نشانی ایمیل تأیید شد. حساب شما در انتظار تأیید پشتیبان "
+                "سازمان است."
+            )
+        return Response({"detail": detail})
 
 
 class EmailVerificationResendView(APIView):
@@ -281,7 +320,10 @@ class EmailVerificationResendView(APIView):
             )
         }
 
-        user = User.objects.filter(email__iexact=email, is_active=False).first()
+        user = User.objects.filter(
+            email__iexact=email,
+            email_verified=False,
+        ).first()
         if user is None:
             return Response(response_data)
         if not settings.FRONTEND_URL:
@@ -563,7 +605,7 @@ PUBLIC_PROFILE_SEARCH_PARAMETERS = [
 
 class PublicProfileListView(generics.ListAPIView):
     serializer_class = PublicProfileSummarySerializer
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
     pagination_class = PublicProfilePagination
 
     @extend_schema(
@@ -578,9 +620,12 @@ class PublicProfileListView(generics.ListAPIView):
         filters.is_valid(raise_exception=True)
         values = filters.validated_data
 
-        queryset = User.objects.filter(
-            is_active=True,
-            profile__isnull=False,
+        queryset = filter_users_for_user(
+            User.objects.filter(
+                is_active=True,
+                profile__isnull=False,
+            ),
+            self.request.user,
         )
         if self.request.user is not None and self.request.user.is_authenticated:
             queryset = queryset.exclude(pk=self.request.user.pk)
@@ -624,16 +669,19 @@ class PublicProfileListView(generics.ListAPIView):
 
 class PublicProfileDetailView(generics.RetrieveAPIView):
     serializer_class = PublicProfileDetailSerializer
-    permission_classes = [AllowAny]
-    queryset = (
-        User.objects.filter(is_active=True)
-        .select_related("profile")
-        .prefetch_related(
-            "user_skills__skill",
-            "user_interests__interest",
-            "profile__portfolio_items",
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return filter_users_for_user(
+            User.objects.filter(is_active=True)
+            .select_related("profile")
+            .prefetch_related(
+                "user_skills__skill",
+                "user_interests__interest",
+                "profile__portfolio_items",
+            ),
+            self.request.user,
         )
-    )
 
     @extend_schema(responses={200: PublicProfileDetailSerializer})
     def get(self, request, *args, **kwargs):
@@ -651,3 +699,359 @@ class PortfolioItemDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_queryset(self):
         return PortfolioItem.objects.filter(profile__user=self.request.user).order_by("-created_at")
+
+
+class AvailableOrganizationListView(generics.ListAPIView):
+    serializer_class = OrganizationSerializer
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    queryset = Organization.objects.filter(is_active=True).order_by("name")
+
+
+class RegistrationReviewListView(generics.ListAPIView):
+    serializer_class = RegistrationReviewSerializer
+    permission_classes = [IsGlobalAdminOrOrganizationSupport]
+    pagination_class = PublicProfilePagination
+
+    def get_queryset(self):
+        queryset = User.objects.filter(
+            role=User.Role.MEMBER,
+            approval_status=User.ApprovalStatus.PENDING,
+        ).select_related("organization", "reviewed_by")
+        if self.request.user.role == User.Role.ORGANIZATION_SUPPORT:
+            queryset = queryset.filter(
+                organization_id=self.request.user.organization_id
+            )
+        return queryset.order_by("date_joined")
+
+
+class RegistrationReviewDetailView(generics.RetrieveAPIView):
+    serializer_class = RegistrationReviewSerializer
+    permission_classes = [IsGlobalAdminOrOrganizationSupport]
+
+    def get_queryset(self):
+        queryset = User.objects.filter(
+            role=User.Role.MEMBER,
+        ).select_related("organization", "reviewed_by")
+        if self.request.user.role == User.Role.ORGANIZATION_SUPPORT:
+            queryset = queryset.filter(
+                organization_id=self.request.user.organization_id
+            )
+        return queryset
+
+
+class RegistrationReviewActionView(APIView):
+    permission_classes = [IsGlobalAdminOrOrganizationSupport]
+    action_status = None
+
+    def post(self, request, pk):
+        queryset = User.objects.filter(
+            role=User.Role.MEMBER,
+            approval_status=User.ApprovalStatus.PENDING,
+        ).select_related("organization")
+        if request.user.role == User.Role.ORGANIZATION_SUPPORT:
+            queryset = queryset.filter(
+                organization_id=request.user.organization_id
+            )
+
+        user = get_object_or_404(queryset, pk=pk)
+
+        rejection_reason = ""
+        if self.action_status == User.ApprovalStatus.REJECTED:
+            serializer = RegistrationRejectionSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            rejection_reason = serializer.validated_data.get(
+                "rejection_reason",
+                "",
+            )
+
+        user.approval_status = self.action_status
+        user.reviewed_by = request.user
+        user.reviewed_at = timezone.now()
+        if self.action_status == User.ApprovalStatus.REJECTED:
+            user.rejection_reason = rejection_reason
+        else:
+            user.rejection_reason = ""
+
+        user.save(
+            update_fields=[
+                "approval_status",
+                "reviewed_by",
+                "reviewed_at",
+                "rejection_reason",
+            ]
+        )
+
+        if self.action_status == User.ApprovalStatus.APPROVED:
+            logger.info(
+                "Registration approved user_id=%s reviewer_id=%s",
+                user.pk,
+                request.user.pk,
+            )
+        else:
+            logger.info(
+                "Registration rejected user_id=%s reviewer_id=%s",
+                user.pk,
+                request.user.pk,
+            )
+            if settings.FRONTEND_URL:
+                send_auth_email(
+                    user=user,
+                    subject="نتیجه بررسی ثبت‌نام شما در TeamUp",
+                    purpose="Registration rejection",
+                    template_context={
+                        "heading": "ثبت‌نام تأیید نشد",
+                        "introduction": (
+                            "متأسفانه درخواست عضویت شما در TeamUp تأیید نشد."
+                        ),
+                        "button_label": "بازگشت به TeamUp",
+                        "action_url": settings.FRONTEND_URL.rstrip("/") + "/",
+                        "expiration_message": "",
+                        "note": "برای اطلاعات بیشتر می‌توانید با پشتیبانی سازمان تماس بگیرید.",
+                    },
+                )
+        if self.action_status == User.ApprovalStatus.APPROVED:
+            if settings.FRONTEND_URL:
+                send_auth_email(
+                    user=user,
+                    subject="ثبت‌نام شما در TeamUp تأیید شد",
+                    purpose="Registration approval",
+                    template_context={
+                        "heading": "ثبت‌نام تأیید شد",
+                        "introduction": (
+                            "ثبت‌نام شما در TeamUp تأیید شد."
+                            if user.email_verified
+                            else (
+                                "ثبت‌نام شما تأیید شد. پس از تأیید نشانی ایمیل "
+                                "می‌توانید وارد TeamUp شوید."
+                            )
+                        ),
+                        "button_label": "ورود به TeamUp",
+                        "action_url": settings.FRONTEND_URL.rstrip("/") + "/login",
+                        "expiration_message": "",
+                        "note": "با استفاده از ایمیل و رمز عبور خود وارد شوید.",
+                    },
+                )
+
+        return Response(
+            RegistrationReviewSerializer(user).data
+        )
+
+
+@extend_schema_view(
+    post=extend_schema(
+        request=None,
+        responses=RegistrationReviewSerializer,
+    )
+)
+class RegistrationApproveView(RegistrationReviewActionView):
+    action_status = User.ApprovalStatus.APPROVED
+
+
+@extend_schema_view(
+    post=extend_schema(
+        request=RegistrationRejectionSerializer,
+        responses=RegistrationReviewSerializer,
+    )
+)
+class RegistrationRejectView(RegistrationReviewActionView):
+    action_status = User.ApprovalStatus.REJECTED
+
+
+class ModeratedUserListView(generics.ListAPIView):
+    serializer_class = ModeratedUserSerializer
+    permission_classes = [IsGlobalAdminOrOrganizationSupport]
+    pagination_class = PublicProfilePagination
+
+    def get_queryset(self):
+        queryset = User.objects.filter(role=User.Role.MEMBER)
+        if self.request.user.role == User.Role.ORGANIZATION_SUPPORT:
+            queryset = queryset.filter(
+                organization_id=self.request.user.organization_id
+            )
+        return queryset.select_related("organization").order_by("id")
+
+
+class ModeratedUserDetailView(generics.RetrieveAPIView):
+    serializer_class = ModeratedUserSerializer
+    permission_classes = [IsGlobalAdminOrOrganizationSupport]
+
+    def get_queryset(self):
+        queryset = User.objects.filter(role=User.Role.MEMBER)
+        if self.request.user.role == User.Role.ORGANIZATION_SUPPORT:
+            queryset = queryset.filter(
+                organization_id=self.request.user.organization_id
+            )
+        return queryset.select_related("organization")
+
+
+class UserModerationActionView(APIView):
+    permission_classes = [IsGlobalAdminOrOrganizationSupport]
+    action = None
+
+    def post(self, request, pk):
+        with transaction.atomic():
+            queryset = User.objects.select_for_update().filter(
+                role=User.Role.MEMBER
+            )
+            if request.user.role == User.Role.ORGANIZATION_SUPPORT:
+                queryset = queryset.filter(
+                    organization_id=request.user.organization_id
+                )
+            target = get_object_or_404(queryset, pk=pk)
+            target.reconcile_suspension_expiration(save=False)
+
+            if self.action == UserModerationAction.Action.SUSPEND:
+                serializer = SuspendUserSerializer(data=request.data)
+                serializer.is_valid(raise_exception=True)
+                reason = serializer.validated_data["reason"]
+                suspended_until = serializer.validated_data["suspended_until"]
+                if target.moderation_status == User.ModerationStatus.BANNED:
+                    raise serializers.ValidationError(
+                        {"moderation_status": "کاربر دائماً مسدود شده است."}
+                    )
+                if target.moderation_status == User.ModerationStatus.SUSPENDED:
+                    raise serializers.ValidationError(
+                        {"moderation_status": "کاربر قبلاً تعلیق شده است."}
+                    )
+                target.moderation_status = User.ModerationStatus.SUSPENDED
+                target.suspended_until = suspended_until
+                target.moderation_reason = reason
+                target.save(
+                    update_fields=[
+                        "moderation_status",
+                        "suspended_until",
+                        "moderation_reason",
+                    ]
+                )
+                audit = UserModerationAction.objects.create(
+                    actor=request.user,
+                    target=target,
+                    organization=target.organization,
+                    action=UserModerationAction.Action.SUSPEND,
+                    reason=reason,
+                    suspension_until=suspended_until,
+                )
+            elif self.action == UserModerationAction.Action.UNSUSPEND:
+                serializer = ModerationReasonSerializer(data=request.data)
+                serializer.is_valid(raise_exception=True)
+                reason = serializer.validated_data["reason"]
+                if target.moderation_status != User.ModerationStatus.SUSPENDED:
+                    raise serializers.ValidationError(
+                        {"moderation_status": "کاربر در حالت تعلیق نیست."}
+                    )
+                target.moderation_status = User.ModerationStatus.ACTIVE
+                target.suspended_until = None
+                target.moderation_reason = reason
+                target.save(
+                    update_fields=[
+                        "moderation_status",
+                        "suspended_until",
+                        "moderation_reason",
+                    ]
+                )
+                audit = UserModerationAction.objects.create(
+                    actor=request.user,
+                    target=target,
+                    organization=target.organization,
+                    action=UserModerationAction.Action.UNSUSPEND,
+                    reason=reason,
+                )
+            elif self.action == UserModerationAction.Action.BAN:
+                if request.user.role != User.Role.GLOBAL_ADMIN:
+                    raise PermissionDenied(
+                        "فقط مدیر کل می‌تواند کاربران را دائماً مسدود کند."
+                    )
+                serializer = ModerationReasonSerializer(data=request.data)
+                serializer.is_valid(raise_exception=True)
+                reason = serializer.validated_data["reason"]
+                if target.moderation_status == User.ModerationStatus.BANNED:
+                    raise serializers.ValidationError(
+                        {"moderation_status": "کاربر قبلاً مسدود شده است."}
+                    )
+                target.moderation_status = User.ModerationStatus.BANNED
+                target.suspended_until = None
+                target.moderation_reason = reason
+                target.save(
+                    update_fields=[
+                        "moderation_status",
+                        "suspended_until",
+                        "moderation_reason",
+                    ]
+                )
+                audit = UserModerationAction.objects.create(
+                    actor=request.user,
+                    target=target,
+                    organization=target.organization,
+                    action=UserModerationAction.Action.BAN,
+                    reason=reason,
+                )
+            else:
+                raise serializers.ValidationError("عملیات نامعتبر است.")
+
+        return Response(
+            ModeratedUserSerializer(target).data
+        )
+
+
+@extend_schema_view(
+    post=extend_schema(
+        request=SuspendUserSerializer,
+        responses=ModeratedUserSerializer,
+    )
+)
+class UserSuspendView(UserModerationActionView):
+    action = UserModerationAction.Action.SUSPEND
+
+
+@extend_schema_view(
+    post=extend_schema(
+        request=ModerationReasonSerializer,
+        responses=ModeratedUserSerializer,
+    )
+)
+class UserUnsuspendView(UserModerationActionView):
+    action = UserModerationAction.Action.UNSUSPEND
+
+
+@extend_schema_view(
+    post=extend_schema(
+        request=ModerationReasonSerializer,
+        responses=ModeratedUserSerializer,
+    )
+)
+class UserBanView(UserModerationActionView):
+    action = UserModerationAction.Action.BAN
+
+
+class UserModerationHistoryListView(APIView):
+    permission_classes = [IsGlobalAdminOrOrganizationSupport]
+
+    @extend_schema(
+        responses=UserModerationHistorySerializer(many=True),
+    )
+    def get(self, request):
+        queryset = UserModerationAction.objects.select_related(
+            "actor",
+            "target",
+            "organization",
+        )
+        if request.user.role == User.Role.ORGANIZATION_SUPPORT:
+            queryset = queryset.filter(
+                organization_id=request.user.organization_id
+            )
+        return Response(
+            [
+                {
+                    "id": item.pk,
+                    "actor_id": item.actor_id,
+                    "target_user_id": item.target_id,
+                    "organization_id": item.organization_id,
+                    "action": item.action,
+                    "reason": item.reason,
+                    "suspension_until": item.suspension_until,
+                    "created_at": item.created_at,
+                }
+                for item in queryset.order_by("-created_at")
+            ]
+        )

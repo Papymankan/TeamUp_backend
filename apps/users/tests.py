@@ -12,6 +12,7 @@ from .forms import UserCreationForm
 from .models import (
     Interest,
     Major,
+    Organization,
     PortfolioItem,
     Profile,
     Skill,
@@ -47,11 +48,14 @@ class APIExceptionHandlerTests(TestCase):
 
 class UserAndProfileTests(TestCase):
     def test_admin_user_creation_form_uses_email_instead_of_username(self):
+        organization = Organization.objects.get(slug="organization-1")
         form = UserCreationForm(
             data={
                 "email": "admin-form@example.com",
                 "first_name": "Team",
                 "last_name": "Member",
+                "role": User.Role.MEMBER,
+                "organization": organization.pk,
                 "password1": "secure-test-password",
                 "password2": "secure-test-password",
             }
@@ -243,6 +247,21 @@ class StageThreeProfileAPITests(TestCase):
     def test_profile_rejects_unknown_user_field(self):
         response = self.client.patch("/api/profile/", {"user": self.other_user.pk})
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_profile_rejects_role_and_privilege_fields(self):
+        response = self.client.patch(
+            "/api/profile/",
+            {
+                "role": "global_admin",
+                "is_staff": True,
+                "is_superuser": True,
+            },
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.role, User.Role.MEMBER)
+        self.assertFalse(self.user.is_staff)
+        self.assertFalse(self.user.is_superuser)
 
     def test_profile_rejects_legacy_study_year_field(self):
         response = self.client.patch("/api/profile/", {"study_year": 3})

@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.db.models import F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -10,13 +11,23 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.applications.models import Application
+from apps.users.models import User
+from apps.users.permissions import (
+    IsGlobalAdminOrOrganizationSupport,
+)
+from apps.users.organization_isolation import (
+    filter_applications_for_recent,
+    filter_opportunities_for_user,
+)
+from apps.users.serializers import ModerationReasonSerializer
 from apps.users.pagination import PublicProfilePagination
-from .models import Opportunity
+from .models import Opportunity, OpportunityModerationAction
 from .serializers import (
     HomePageSerializer,
     OpportunityCreateSerializer,
     OpportunityDetailSerializer,
     OpportunityFilterSerializer,
+    OpportunityModerationHistorySerializer,
     OpportunitySerializer,
     OpportunityUpdateSerializer,
 )
@@ -61,8 +72,9 @@ class OpportunityListCreateView(generics.ListCreateAPIView):
 
     def get_permissions(self):
         if self.request.method == "POST":
-            return [IsAuthenticated()]
-        return [AllowAny()]
+            from apps.users.permissions import IsMember
+            return [IsMember()]
+        return [IsAuthenticated()]
 
     def get_serializer_class(self):
         if self.request.method == "POST":
@@ -70,7 +82,13 @@ class OpportunityListCreateView(generics.ListCreateAPIView):
         return OpportunitySerializer
 
     def get_queryset(self):
-        queryset = Opportunity.objects.filter(status=Opportunity.Status.PUBLISHED)
+        queryset = filter_opportunities_for_user(
+            Opportunity.objects.all(),
+            self.request.user,
+        ).filter(
+            status=Opportunity.Status.PUBLISHED,
+            moderation_status=Opportunity.ModerationStatus.NORMAL,
+        )
         filters = OpportunityFilterSerializer(data=self.request.query_params)
         filters.is_valid(raise_exception=True)
         values = filters.validated_data
@@ -146,13 +164,17 @@ class OpportunityListCreateView(generics.ListCreateAPIView):
 
 class RecentOpportunityListView(generics.ListAPIView):
     serializer_class = OpportunitySerializer
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
     pagination_class = None
 
     def get_queryset(self):
         return (
-            Opportunity.objects.filter(
+            filter_opportunities_for_user(
+                Opportunity.objects.all(),
+                self.request.user,
+            ).filter(
                 status=Opportunity.Status.PUBLISHED,
+                moderation_status=Opportunity.ModerationStatus.NORMAL,
                 skills__isnull=False,
                 description__regex=r"\S",
             )
@@ -165,6 +187,14 @@ class RecentOpportunityListView(generics.ListAPIView):
     @extend_schema(responses={200: HomePageSerializer})
     def list(self, request, *args, **kwargs):
         opportunities = self.get_queryset()
+        scoped_applications = filter_applications_for_recent(request.user)
+        available_opportunities = filter_opportunities_for_user(
+            Opportunity.objects.all(),
+            request.user,
+        ).filter(
+            status=Opportunity.Status.PUBLISHED,
+            moderation_status=Opportunity.ModerationStatus.NORMAL,
+        )
         return Response(
             {
                 "opportunities": OpportunitySerializer(
@@ -173,10 +203,8 @@ class RecentOpportunityListView(generics.ListAPIView):
                     context={"request": request},
                 ).data,
                 "metadata": {
-                    "available_opportunities": Opportunity.objects.filter(
-                        status=Opportunity.Status.PUBLISHED
-                    ).count(),
-                    "accepted_applications": Application.objects.filter(
+                    "available_opportunities": available_opportunities.count(),
+                    "accepted_applications": scoped_applications.filter(
                         status=Application.Status.ACCEPTED
                     ).count(),
                 },
@@ -206,7 +234,12 @@ class OpportunityMineView(generics.ListAPIView):
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self):
-        queryset = Opportunity.objects.filter(owner=self.request.user)
+        queryset = filter_opportunities_for_user(
+            Opportunity.objects.all(),
+            self.request.user,
+        )
+        if getattr(self.request.user, "role", None) == User.Role.MEMBER:
+            queryset = queryset.filter(owner=self.request.user)
         status_value = self.request.query_params.get("status")
         if status_value:
             if status_value not in Opportunity.Status.values:
@@ -222,15 +255,20 @@ class OpportunityMineView(generics.ListAPIView):
 
 
 class OpportunityDetailView(generics.RetrieveUpdateDestroyAPIView):
-    queryset = Opportunity.objects.select_related("owner").prefetch_related(
-        "skills",
-        "interests",
-    )
     http_method_names = ["get", "patch", "delete", "head", "options"]
+
+    def get_queryset(self):
+        return filter_opportunities_for_user(
+            Opportunity.objects.select_related("owner").prefetch_related(
+                "skills",
+                "interests",
+            ),
+            self.request.user,
+        )
 
     def get_permissions(self):
         if self.request.method == "GET":
-            return [AllowAny()]
+            return [IsAuthenticated()]
         return [IsAuthenticated()]
 
     def get_serializer_class(self):
@@ -242,13 +280,30 @@ class OpportunityDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def get_object(self):
         opportunity = get_object_or_404(self.get_queryset(), pk=self.kwargs["pk"])
+        role = getattr(self.request.user, "role", None)
         if self.request.method == "PATCH" or self.request.method == "DELETE":
             if (
                 not getattr(self.request.user, "is_authenticated", False)
                 or opportunity.owner_id != self.request.user.pk
             ):
                 raise PermissionDenied("فقط صاحب فرصت می‌تواند آن را ویرایش یا حذف کند.")
+            if (
+                self.request.method == "PATCH"
+                and opportunity.moderation_status
+                == Opportunity.ModerationStatus.SUSPENDED
+            ):
+                raise serializers.ValidationError(
+                    {"moderation_status": "فرصت تعلیق‌شده قابل ویرایش نیست."}
+                )
             return opportunity
+        if role == User.Role.GLOBAL_ADMIN:
+            return opportunity
+        if role == User.Role.ORGANIZATION_SUPPORT:
+            return opportunity
+        if opportunity.moderation_status == Opportunity.ModerationStatus.SUSPENDED:
+            if opportunity.owner_id == self.request.user.pk:
+                return opportunity
+            raise Http404
         elif opportunity.status == Opportunity.Status.PUBLISHED:
             return opportunity
         elif (
@@ -269,6 +324,16 @@ class OpportunityDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     def destroy(self, request, *args, **kwargs):
         opportunity = self.get_object()
+        if opportunity.moderation_status == Opportunity.ModerationStatus.SUSPENDED:
+            return Response(
+                {"detail": "فرصت تعلیق‌شده قابل حذف نیست."},
+                status=status.HTTP_409_CONFLICT,
+            )
+        if opportunity.moderation_actions.exists():
+            return Response(
+                {"detail": "فرصتی دارای سابقه نظارت قابل حذف نیست."},
+                status=status.HTTP_409_CONFLICT,
+            )
         if opportunity.applications.exists():
             return Response(
                 {
@@ -310,6 +375,10 @@ class OpportunityPublishView(APIView):
         )
         if opportunity.owner_id != request.user.pk:
             raise PermissionDenied("فقط صاحب فرصت می‌تواند آن را منتشر کند.")
+        if opportunity.moderation_status == Opportunity.ModerationStatus.SUSPENDED:
+            raise serializers.ValidationError(
+                {"moderation_status": "فرصت تعلیق‌شده قابل انتشار مجدد نیست."}
+            )
         if opportunity.status not in (
             Opportunity.Status.DRAFT,
             Opportunity.Status.CLOSED,
@@ -357,6 +426,10 @@ class OpportunityCloseView(APIView):
         )
         if opportunity.owner_id != request.user.pk:
             raise PermissionDenied("فقط صاحب فرصت می‌تواند آن را ببندد.")
+        if opportunity.moderation_status == Opportunity.ModerationStatus.SUSPENDED:
+            raise serializers.ValidationError(
+                {"moderation_status": "فرصت تعلیق‌شده است."}
+            )
         if opportunity.status != Opportunity.Status.PUBLISHED:
             return Response(
                 {"detail": "فقط فرصت‌های منتشرشده قابل بستن هستند."},
@@ -367,4 +440,160 @@ class OpportunityCloseView(APIView):
         opportunity.save(update_fields=["status", "closed_at", "updated_at"])
         return Response(
             OpportunitySerializer(opportunity, context={"request": request}).data
+        )
+
+
+class ModeratedOpportunityListView(generics.ListAPIView):
+    serializer_class = OpportunitySerializer
+    permission_classes = [IsGlobalAdminOrOrganizationSupport]
+    pagination_class = PublicProfilePagination
+
+    def get_queryset(self):
+        queryset = filter_opportunities_for_user(
+            Opportunity.objects.all(),
+            self.request.user,
+        )
+        return queryset.select_related("owner").prefetch_related(
+            "skills",
+            "interests",
+        ).order_by("-created_at")
+
+
+class ModeratedOpportunityDetailView(generics.RetrieveAPIView):
+    serializer_class = OpportunitySerializer
+    permission_classes = [IsGlobalAdminOrOrganizationSupport]
+
+    def get_queryset(self):
+        return filter_opportunities_for_user(
+            Opportunity.objects.select_related("owner").prefetch_related(
+                "skills",
+                "interests",
+            ),
+            self.request.user,
+        )
+
+
+class OpportunityModerationActionView(APIView):
+    permission_classes = [IsGlobalAdminOrOrganizationSupport]
+    action = None
+
+    @extend_schema(
+        request=ModerationReasonSerializer,
+        responses=OpportunitySerializer,
+    )
+    def post(self, request, pk):
+        with transaction.atomic():
+            queryset = filter_opportunities_for_user(
+                Opportunity.objects.select_for_update().select_related(
+                    "owner",
+                    "organization",
+                ),
+                request.user,
+            )
+            opportunity = get_object_or_404(queryset, pk=pk)
+            serializer = ModerationReasonSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            reason = serializer.validated_data["reason"]
+
+            if self.action == OpportunityModerationAction.Action.SUSPEND:
+                if (
+                    opportunity.moderation_status
+                    == Opportunity.ModerationStatus.SUSPENDED
+                ):
+                    raise serializers.ValidationError(
+                        {"moderation_status": "فرصت قبلاً تعلیق شده است."}
+                    )
+                opportunity.pre_moderation_status = opportunity.status
+                opportunity.moderation_status = Opportunity.ModerationStatus.SUSPENDED
+                opportunity.moderation_reason = reason
+                opportunity.suspended_at = timezone.now()
+                opportunity.save(
+                    update_fields=[
+                        "pre_moderation_status",
+                        "moderation_status",
+                        "moderation_reason",
+                        "suspended_at",
+                        "updated_at",
+                    ]
+                )
+            elif self.action == OpportunityModerationAction.Action.RESTORE:
+                if (
+                    opportunity.moderation_status
+                    != Opportunity.ModerationStatus.SUSPENDED
+                ):
+                    raise serializers.ValidationError(
+                        {"moderation_status": "فرصت در حالت تعلیق نیست."}
+                    )
+                if opportunity.pre_moderation_status:
+                    opportunity.status = opportunity.pre_moderation_status
+                opportunity.pre_moderation_status = None
+                opportunity.moderation_status = Opportunity.ModerationStatus.NORMAL
+                opportunity.moderation_reason = ""
+                opportunity.suspended_at = None
+                opportunity.save(
+                    update_fields=[
+                        "status",
+                        "pre_moderation_status",
+                        "moderation_status",
+                        "moderation_reason",
+                        "suspended_at",
+                        "updated_at",
+                    ]
+                )
+            else:
+                raise serializers.ValidationError("عملیات نامعتبر است.")
+
+            audit = OpportunityModerationAction.objects.create(
+                actor=request.user,
+                target=opportunity,
+                organization=opportunity.organization,
+                action=self.action,
+                reason=reason,
+            )
+
+        return Response(
+            OpportunitySerializer(
+                opportunity,
+                context={"request": request},
+            ).data
+        )
+
+
+class OpportunitySuspendView(OpportunityModerationActionView):
+    action = OpportunityModerationAction.Action.SUSPEND
+
+
+class OpportunityRestoreView(OpportunityModerationActionView):
+    action = OpportunityModerationAction.Action.RESTORE
+
+
+class OpportunityModerationHistoryListView(APIView):
+    permission_classes = [IsGlobalAdminOrOrganizationSupport]
+
+    @extend_schema(
+        responses=OpportunityModerationHistorySerializer(many=True),
+    )
+    def get(self, request):
+        queryset = OpportunityModerationAction.objects.select_related(
+            "actor",
+            "target",
+            "organization",
+        )
+        if request.user.role == User.Role.ORGANIZATION_SUPPORT:
+            queryset = queryset.filter(
+                organization_id=request.user.organization_id
+            )
+        return Response(
+            [
+                {
+                    "id": item.pk,
+                    "actor_id": item.actor_id,
+                    "target_opportunity_id": item.target_id,
+                    "organization_id": item.organization_id,
+                    "action": item.action,
+                    "reason": item.reason,
+                    "created_at": item.created_at,
+                }
+                for item in queryset.order_by("-created_at")
+            ]
         )
