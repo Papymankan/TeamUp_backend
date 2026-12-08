@@ -463,7 +463,7 @@ class SupportAccountManagementAction(models.Model):
 class SupportAccountInvitation(models.Model):
     support_user = models.OneToOneField(
         "users.User",
-        on_delete=models.CASCADE,
+        on_delete = models.CASCADE,
         related_name="support_invitation",
     )
     token_hash = models.CharField(max_length=64, unique=True)
