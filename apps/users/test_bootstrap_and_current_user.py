@@ -8,6 +8,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
 from rest_framework.test import APIClient
+from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.users.models import Organization
 
@@ -266,10 +267,43 @@ class CurrentUserEndpointTests(TestCase):
 
         self.assertEqual(response.status_code, 401)
 
-    def test_openapi_schema_documents_me_response(self):
-        response = self.client.get("/api/schema/")
+    def test_me_accepts_a_jwt_bearer_authorization_header(self):
+        user = User.objects.create_user(
+            email="me-bearer@example.com",
+            password=VALID_PASSWORD,
+        )
+        access_token = str(RefreshToken.for_user(user).access_token)
+
+        response = self.client.get(
+            "/api/auth/me/",
+            HTTP_AUTHORIZATION=f"Bearer {access_token}",
+        )
 
         self.assertEqual(response.status_code, 200)
-        schema = response.content.decode()
-        self.assertIn("/api/auth/me/", schema)
-        self.assertIn("CurrentUser", schema)
+        self.assertEqual(response.data["id"], user.pk)
+
+    def test_openapi_schema_documents_me_response(self):
+        response = self.client.get("/api/schema/?format=json")
+
+        self.assertEqual(response.status_code, 200)
+        schema = response.json()
+        self.assertEqual(
+            schema["components"]["securitySchemes"]["BearerAuth"],
+            {
+                "type": "http",
+                "scheme": "bearer",
+                "bearerFormat": "JWT",
+            },
+        )
+
+        protected_operation = schema["paths"]["/api/auth/me/"]["get"]
+        self.assertEqual(
+            protected_operation["security"],
+            [{"BearerAuth": []}],
+        )
+
+        public_operation = schema["paths"]["/api/auth/login/"]["post"]
+        self.assertFalse(
+            any(public_operation.get("security", [])),
+            "Public login must not require an authentication scheme.",
+        )
