@@ -259,7 +259,9 @@ class SupportAccountInvitationResendView(APIView):
 
         with transaction.atomic():
             user = get_object_or_404(
-                User.objects.select_for_update().select_related("organization"),
+                User.objects.select_for_update(of=("self",)).select_related(
+                    "organization"
+                ),
                 pk=pk,
                 role=User.Role.ORGANIZATION_SUPPORT,
             )

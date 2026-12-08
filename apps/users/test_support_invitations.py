@@ -1,9 +1,11 @@
 from datetime import timedelta
 from urllib.parse import parse_qs, urlsplit
+from unittest import skipUnless
 from unittest.mock import patch
 
 from django.core import mail, signing
 from django.core.cache import cache
+from django.db import connection
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework import status
@@ -154,6 +156,22 @@ class SupportInvitationApiTests(TestCase):
         reused = self.set_password(token)
         self.assertEqual(reused.status_code, status.HTTP_400_BAD_REQUEST)
         user.refresh_from_db()
+        self.assertTrue(user.check_password(VALID_PASSWORD))
+
+    @skipUnless(
+        connection.vendor == "postgresql",
+        "PostgreSQL is required to exercise FOR UPDATE with a nullable join.",
+    )
+    def test_password_setup_succeeds_with_postgresql_row_locking(self):
+        user, _ = self.create_support_account()
+        token = self.token_from_email(mail.outbox[0])
+
+        response = self.set_password(token)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        user.refresh_from_db()
+        self.assertTrue(user.email_verified)
+        self.assertTrue(user.is_active)
         self.assertTrue(user.check_password(VALID_PASSWORD))
 
     def test_expired_invitation_is_rejected(self):

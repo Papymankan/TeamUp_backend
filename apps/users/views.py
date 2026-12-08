@@ -408,7 +408,7 @@ class SupportInvitationSetPasswordView(APIView):
                 )
 
             user = (
-                User.objects.select_for_update()
+                User.objects.select_for_update(of=("self",))
                 .select_related("organization")
                 .filter(pk=support_user_id)
                 .first()
