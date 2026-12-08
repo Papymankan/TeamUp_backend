@@ -149,6 +149,8 @@ Send protected requests with
 - `POST /api/auth/register/` — create an inactive account and send an email
   verification link; the response contains a `detail` message and no tokens.
 - `POST /api/auth/login/` — authenticate with email and password.
+- `GET /api/auth/me/` — return the authenticated user's ID, email, names, role,
+  and organization (`null` for a Global Admin).
 - `POST /api/auth/verify-email/` — verify an account using
   `{"token": "<signed-verification-token>"}`.
 - `POST /api/auth/resend-verification/` — request another verification link
@@ -186,6 +188,24 @@ Send protected requests with
   including the headline.
 - `GET /api/users/` — discover other active users with profiles and their
   headlines.
+
+## Initial Global Admin bootstrap
+
+The `users.0015_bootstrap_global_admin` migration creates the initial Global
+Admin only when `BOOTSTRAP_ADMIN_ENABLED` is set to a true value. It reads
+`BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` when the migration runs,
+validates them, hashes the password with Django, and sets the account's role,
+approval, verification, and staff fields. It does not reset an existing
+account's password or modify any other records. A conflicting existing
+account causes the migration to fail instead of being changed.
+
+For normal local development, leave `BOOTSTRAP_ADMIN_ENABLED=false` (or
+unset); `python manage.py migrate` then skips account creation. To bootstrap a
+local admin intentionally, set all three variables for that migration run.
+Bootstrap is a one-time migration: configure the variables before the
+deployment that runs `python manage.py migrate`, verify the account can log in,
+then set `BOOTSTRAP_ADMIN_ENABLED=false` and remove the email and password
+variables from the deployment environment.
 
 Profile education data uses `start_year`, optional `graduation_year`, and
 `is_currently_studying`. The old `study_year` values remain stored but are no

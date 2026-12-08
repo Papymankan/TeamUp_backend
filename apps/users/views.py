@@ -43,6 +43,7 @@ from .models import (
 from .pagination import PublicProfilePagination
 from .serializers import (
     AccountSerializer,
+    CurrentUserSerializer,
     EmailVerificationResendSerializer,
     EmailVerificationTokenSerializer,
     InterestSerializer,
@@ -197,6 +198,14 @@ class LoginView(APIView):
         user = serializer.validated_data["user"]
         logger.info("User login succeeded user_id=%s", user.pk)
         return Response(token_response(user))
+
+
+class CurrentUserView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={200: CurrentUserSerializer})
+    def get(self, request):
+        return Response(CurrentUserSerializer(request.user).data)
 
 
 def send_verification_email(user):

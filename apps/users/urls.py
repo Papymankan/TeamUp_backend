@@ -1,6 +1,7 @@
 from django.urls import path
 from .views import (
     ActiveTokenRefreshView,
+    CurrentUserView,
     EmailVerificationResendView,
     EmailVerificationView,
     LoginView,
@@ -14,6 +15,7 @@ from .views import (
 urlpatterns = [
     path("register/", RegistrationView.as_view(), name="register"),
     path("login/", LoginView.as_view(), name="login"),
+    path("me/", CurrentUserView.as_view(), name="current-user"),
     path("verify-email/", EmailVerificationView.as_view(), name="verify-email"),
     path(
         "resend-verification/",

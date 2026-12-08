@@ -666,6 +666,22 @@ class OrganizationSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
+class CurrentUserSerializer(serializers.ModelSerializer):
+    organization = OrganizationSerializer(read_only=True)
+
+    class Meta:
+        model = User
+        fields = (
+            "id",
+            "email",
+            "first_name",
+            "last_name",
+            "role",
+            "organization",
+        )
+        read_only_fields = fields
+
+
 class RegistrationReviewSerializer(serializers.ModelSerializer):
     reviewed_by = serializers.PrimaryKeyRelatedField(read_only=True)
 
