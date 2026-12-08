@@ -426,6 +426,7 @@ class SupportAccountManagementAction(models.Model):
         UPDATED = "updated", "Updated"
         ACTIVATED = "activated", "Activated"
         DEACTIVATED = "deactivated", "Deactivated"
+        INVITATION_RESENT = "invitation_resent", "Invitation resent"
         SPECIALIZATION_ASSIGNED = "specialization_assigned", "Specialization assigned"
         SPECIALIZATION_REMOVED = "specialization_removed", "Specialization removed"
 
@@ -457,6 +458,18 @@ class SupportAccountManagementAction(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-pk"]
+
+
+class SupportAccountInvitation(models.Model):
+    support_user = models.OneToOneField(
+        "users.User",
+        on_delete=models.CASCADE,
+        related_name="support_invitation",
+    )
+    token_hash = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
 
 
 class UserModerationAction(models.Model):

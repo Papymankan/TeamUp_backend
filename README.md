@@ -163,6 +163,9 @@ Send protected requests with
 - `POST /api/auth/password-reset/` — request password-reset instructions.
 - `POST /api/auth/password-reset/confirm/` — confirm a reset with the emailed
   UID and token.
+- `POST /api/auth/support-invitations/set-password/` — complete Support
+  onboarding with `token`, `password`, and `password_confirmation`. Invitation
+  links expire after 24 hours and can be used once.
 - `GET /api/account/` and `PATCH /api/account/` — read or update the
   authenticated user's own name and email.
 - `GET /api/profile/` and `PATCH /api/profile/` — read or update the
@@ -188,6 +191,19 @@ Send protected requests with
   including the headline.
 - `GET /api/users/` — discover other active users with profiles and their
   headlines.
+
+Global Admins create Support accounts with
+`POST /api/admin/support-accounts/` using `email`, `first_name`, `last_name`,
+and `organization`. The backend creates an inactive account with an unusable
+password and emails a one-time invitation link to
+`{FRONTEND_URL}/set-password?token=...`. The invited person chooses their own
+password through the password-setup endpoint; no password or invitation token
+is returned by the admin API. If delivery fails, the account remains inactive
+and the API reports a service-unavailable error. Retry with
+`POST /api/admin/support-accounts/{id}/resend-invitation/`; this invalidates
+any previous invitation, is limited to five requests per hour per IP, and is
+available only while the Support account has not completed onboarding.
+Standard email-verification endpoints cannot activate Support accounts.
 
 ## Initial Global Admin bootstrap
 

@@ -62,7 +62,7 @@ class SupportAccountCreateSerializer(
 
     def create(self, validated_data):
         return User.objects.create_user(
-            password=self.context["temporary_password"],
+            password=None,
             role=User.Role.ORGANIZATION_SUPPORT,
             email_verified=False,
             approval_status=User.ApprovalStatus.APPROVED,
@@ -98,6 +98,10 @@ class SupportAccountSerializer(serializers.ModelSerializer):
             "date_joined",
         )
         read_only_fields = fields
+
+
+class SupportInvitationResponseSerializer(serializers.Serializer):
+    detail = serializers.CharField()
 
 
 class SupportAccountUpdateSerializer(

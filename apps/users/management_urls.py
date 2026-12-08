@@ -9,6 +9,7 @@ from .management_views import (
     SupportAccountActivateView,
     SupportAccountDeactivateView,
     SupportAccountDetailView,
+    SupportAccountInvitationResendView,
     SupportAccountListCreateView,
     SupportAccountSpecializationDeleteView,
     SupportAccountSpecializationListCreateView,
@@ -50,6 +51,11 @@ urlpatterns = [
         "support-accounts/<int:pk>/",
         SupportAccountDetailView.as_view(),
         name="admin-support-account-detail",
+    ),
+    path(
+        "support-accounts/<int:pk>/resend-invitation/",
+        SupportAccountInvitationResendView.as_view(),
+        name="admin-support-account-resend-invitation",
     ),
     path(
         "support-accounts/<int:pk>/activate/",

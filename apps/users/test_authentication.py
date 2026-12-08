@@ -867,6 +867,7 @@ class AuthDocumentationTests(TestCase):
             "/api/auth/login/",
             "/api/auth/verify-email/",
             "/api/auth/resend-verification/",
+            "/api/auth/support-invitations/set-password/",
             "/api/auth/token/refresh/",
             "/api/auth/logout/",
             "/api/auth/password-reset/",

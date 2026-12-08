@@ -2,10 +2,11 @@ import logging
 from urllib.parse import urlencode
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
+from django.contrib.auth import get_user_model, password_validation
 from django.contrib.auth.tokens import default_token_generator
-from django.core import signing
 from django.core.cache import cache
+from django.core import signing
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -36,6 +37,7 @@ from .models import (
     PortfolioItem,
     Profile,
     Skill,
+    SupportAccountInvitation,
     UserModerationAction,
     UserInterest,
     UserSkill,
@@ -52,6 +54,7 @@ from .serializers import (
     MajorSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
+    SupportInvitationSetPasswordSerializer,
     PortfolioItemSerializer,
     PortfolioItemTypeSerializer,
     OrganizationSerializer,
@@ -66,6 +69,7 @@ from .serializers import (
     ModerationReasonSerializer,
     ModeratedUserSerializer,
     SuspendUserSerializer,
+    SupportInvitationSetPasswordSerializer,
     UserModerationHistorySerializer,
     SkillSerializer,
     UserInterestSerializer,
@@ -74,6 +78,10 @@ from .serializers import (
 from .permissions import (
     IsGlobalAdmin,
     IsGlobalAdminOrOrganizationSupport,
+)
+from .support_invitations import (
+    hash_support_invitation_token,
+    support_user_can_complete_invitation,
 )
 
 
@@ -285,6 +293,15 @@ class EmailVerificationView(APIView):
                 {"token": "پیوند تأیید ایمیل نامعتبر یا منقضی شده است."}
             ) from error
 
+        if user.role == User.Role.ORGANIZATION_SUPPORT:
+            raise serializers.ValidationError(
+                {
+                    "token": (
+                        "Support accounts must be activated through their "
+                        "invitation link."
+                    )
+                }
+            )
         if user.email_verified:
             return Response(
                 {"detail": "نشانی ایمیل این حساب قبلاً تأیید شده است."}
@@ -331,6 +348,7 @@ class EmailVerificationResendView(APIView):
 
         user = User.objects.filter(
             email__iexact=email,
+            role=User.Role.MEMBER,
             email_verified=False,
         ).first()
         if user is None:
@@ -353,6 +371,97 @@ class EmailVerificationResendView(APIView):
         if not send_verification_email(user):
             cache.delete(cooldown_key)
         return Response(response_data)
+
+
+class SupportInvitationSetPasswordView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "support_invitation_set_password"
+
+    @extend_schema(
+        request=SupportInvitationSetPasswordSerializer,
+        responses={
+            200: DetailResponseSerializer,
+            400: OpenApiResponse(
+                description="The invitation or password is invalid."
+            ),
+            429: OpenApiResponse(description="Password setup rate limit exceeded."),
+        },
+    )
+    def post(self, request):
+        serializer = SupportInvitationSetPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        token_hash = hash_support_invitation_token(
+            serializer.validated_data["token"]
+        )
+
+        with transaction.atomic():
+            support_user_id = (
+                SupportAccountInvitation.objects.filter(token_hash=token_hash)
+                .values_list("support_user_id", flat=True)
+                .first()
+            )
+            if support_user_id is None:
+                raise serializers.ValidationError(
+                    {"token": "Invitation is invalid, expired, or no longer valid."}
+                )
+
+            user = (
+                User.objects.select_for_update()
+                .select_related("organization")
+                .filter(pk=support_user_id)
+                .first()
+            )
+            if user is None or not support_user_can_complete_invitation(user):
+                raise serializers.ValidationError(
+                    {"token": "Invitation is invalid, expired, or no longer valid."}
+                )
+
+            invitation = (
+                SupportAccountInvitation.objects.select_for_update()
+                .filter(support_user=user, token_hash=token_hash)
+                .first()
+            )
+            now = timezone.now()
+            if (
+                invitation is None
+                or invitation.used_at is not None
+                or invitation.expires_at <= now
+            ):
+                raise serializers.ValidationError(
+                    {"token": "Invitation is invalid, expired, or no longer valid."}
+                )
+
+            password = serializer.validated_data["password"]
+            try:
+                password_validation.validate_password(password, user=user)
+            except DjangoValidationError as error:
+                raise serializers.ValidationError(
+                    {"password": error.messages}
+                ) from error
+
+            user.set_password(password)
+            user.email_verified = True
+            user.approval_status = User.ApprovalStatus.APPROVED
+            user.moderation_status = User.ModerationStatus.ACTIVE
+            user.support_account_enabled = True
+            user.save(
+                update_fields=(
+                    "password",
+                    "email_verified",
+                    "approval_status",
+                    "moderation_status",
+                    "support_account_enabled",
+                )
+            )
+            invitation.used_at = now
+            invitation.save(update_fields=("used_at",))
+
+        return Response(
+            {"detail": "Support account password has been set."},
+            status=status.HTTP_200_OK,
+        )
 
 
 class LogoutView(APIView):

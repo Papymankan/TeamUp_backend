@@ -1,5 +1,4 @@
 import logging
-import secrets
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -10,6 +9,7 @@ from rest_framework import generics, serializers, status
 from rest_framework.exceptions import APIException
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.support.models import SupportSpecialization, SupportTicket, TicketType
@@ -21,15 +21,20 @@ from .models import (
     User,
 )
 from .permissions import IsGlobalAdmin
-from .views import send_verification_email
 from .management_serializers import (
     OrganizationManagementSerializer,
     SupportAccountCreateSerializer,
     SupportAccountSerializer,
     SupportAccountUpdateSerializer,
+    SupportInvitationResponseSerializer,
     SupportSpecializationCreateSerializer,
     SupportSpecializationSerializer,
     SupportTicketTypeSerializer,
+)
+from .support_invitations import (
+    issue_support_invitation,
+    send_support_invitation_email,
+    support_user_can_complete_invitation,
 )
 
 
@@ -38,7 +43,9 @@ logger = logging.getLogger(__name__)
 
 class ServiceUnavailable(APIException):
     status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-    default_detail = "Account setup email is not configured."
+    default_detail = (
+        "The invitation could not be sent. An administrator can retry sending it."
+    )
     default_code = "onboarding_unavailable"
 
 
@@ -192,7 +199,10 @@ class SupportAccountListCreateView(generics.ListCreateAPIView):
 
     @extend_schema(
         request=SupportAccountCreateSerializer,
-        responses={201: SupportAccountSerializer},
+        responses={
+            201: SupportAccountSerializer,
+            503: SupportInvitationResponseSerializer,
+        },
     )
     def post(self, request, *args, **kwargs):
         return super().post(request, *args, **kwargs)
@@ -211,26 +221,74 @@ class SupportAccountListCreateView(generics.ListCreateAPIView):
                     raise serializers.ValidationError(
                         {"organization": "Support accounts require an active organization."}
                     )
-                serializer.context["temporary_password"] = secrets.token_urlsafe(48)
                 user = serializer.save(organization=organization)
+                invitation_token = issue_support_invitation(user)
                 SupportAccountManagementAction.objects.create(
                     actor=request.user,
                     support_user=user,
                     organization=organization,
                     action=SupportAccountManagementAction.Action.CREATED,
                 )
-                transaction.on_commit(
-                    lambda user_id=user.pk: send_verification_email(
-                        User.objects.get(pk=user_id)
-                    )
-                )
         except IntegrityError as error:
             raise serializers.ValidationError(
                 {"email": "An account with this email already exists."}
             ) from error
+        if not send_support_invitation_email(user, invitation_token):
+            raise ServiceUnavailable()
         output = SupportAccountSerializer(user)
         headers = self.get_success_headers(output.data)
         return Response(output.data, status=status.HTTP_201_CREATED, headers=headers)
+
+
+class SupportAccountInvitationResendView(APIView):
+    permission_classes = [IsAuthenticated, IsGlobalAdmin]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "support_invitation_resend"
+
+    @extend_schema(
+        request=None,
+        responses={
+            200: SupportInvitationResponseSerializer,
+            429: SupportInvitationResponseSerializer,
+            503: SupportInvitationResponseSerializer,
+        },
+    )
+    def post(self, request, pk):
+        if not settings.FRONTEND_URL:
+            raise ServiceUnavailable()
+
+        with transaction.atomic():
+            user = get_object_or_404(
+                User.objects.select_for_update().select_related("organization"),
+                pk=pk,
+                role=User.Role.ORGANIZATION_SUPPORT,
+            )
+            if not support_user_can_complete_invitation(user):
+                raise serializers.ValidationError(
+                    {
+                        "detail": (
+                            "Only Support accounts that have not completed "
+                            "onboarding can receive an invitation."
+                        )
+                    }
+                )
+
+            invitation_token = issue_support_invitation(user)
+            SupportAccountManagementAction.objects.create(
+                actor=request.user,
+                support_user=user,
+                organization=user.organization,
+                action=(
+                    SupportAccountManagementAction.Action.INVITATION_RESENT
+                ),
+            )
+
+        if not send_support_invitation_email(user, invitation_token):
+            raise ServiceUnavailable()
+        return Response(
+            {"detail": "The Support invitation has been sent."},
+            status=status.HTTP_200_OK,
+        )
 
 
 class SupportAccountDetailView(generics.RetrieveUpdateAPIView):

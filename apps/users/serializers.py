@@ -226,6 +226,34 @@ class EmailVerificationResendSerializer(StrictInputMixin, serializers.Serializer
         return normalize_email(value)
 
 
+class SupportInvitationSetPasswordSerializer(
+    StrictInputMixin,
+    serializers.Serializer,
+):
+    token = serializers.CharField(
+        max_length=128,
+        trim_whitespace=False,
+        write_only=True,
+    )
+    password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        style={"input_type": "password"},
+    )
+    password_confirmation = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        style={"input_type": "password"},
+    )
+
+    def validate(self, attrs):
+        if attrs["password"] != attrs["password_confirmation"]:
+            raise serializers.ValidationError(
+                {"password_confirmation": "Passwords do not match."}
+            )
+        return attrs
+
+
 class PasswordResetConfirmSerializer(StrictInputMixin, serializers.Serializer):
     uid = serializers.CharField()
     token = serializers.CharField()

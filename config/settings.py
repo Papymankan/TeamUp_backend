@@ -171,6 +171,8 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": None,
     "DEFAULT_THROTTLE_RATES": {
         "email_verification_resend": "5/hour",
+        "support_invitation_resend": "5/hour",
+        "support_invitation_set_password": "10/hour",
     },
 }
 

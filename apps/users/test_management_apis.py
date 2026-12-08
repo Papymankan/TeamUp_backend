@@ -1,6 +1,8 @@
+from urllib.parse import parse_qs, urlsplit
+
 from django.contrib import admin
 from django.core import mail
-from django.core import signing
+from django.core.cache import cache
 from django.test import RequestFactory, TestCase, override_settings
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -28,8 +30,10 @@ from .models import (
     Organization,
     OrganizationManagementAction,
     SupportAccountManagementAction,
+    SupportAccountInvitation,
     User,
 )
+from .support_invitations import hash_support_invitation_token
 
 
 ORG_URL = "/api/admin/organizations/"
@@ -91,6 +95,7 @@ class PlatformManagementApiTests(TestCase):
             slug="general",
         )
         self.client = APIClient()
+        cache.clear()
         mail.outbox.clear()
 
     def _user(self, email, role, organization):
@@ -270,7 +275,7 @@ class PlatformManagementApiTests(TestCase):
         )
 
     @override_settings(FRONTEND_URL="https://frontend.example")
-    def test_global_admin_creates_support_account_with_verification_onboarding(self):
+    def test_global_admin_creates_support_account_with_invitation_onboarding(self):
         self._admin_auth()
         payload = {
             "email": "new-support@example.com",
@@ -281,22 +286,36 @@ class PlatformManagementApiTests(TestCase):
         with override_settings(
             EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
         ):
-            with self.captureOnCommitCallbacks(execute=True):
-                response = self.client.post(
-                    SUPPORT_URL,
-                    payload,
-                    format="json",
-                )
+            response = self.client.post(
+                SUPPORT_URL,
+                payload,
+                format="json",
+            )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         user = User.objects.get(email="new-support@example.com")
         self.assertEqual(user.role, User.Role.ORGANIZATION_SUPPORT)
         self.assertEqual(user.organization, self.organization_1)
         self.assertFalse(user.email_verified)
         self.assertFalse(user.is_active)
-        self.assertTrue(user.has_usable_password())
+        self.assertFalse(user.has_usable_password())
         self.assertEqual(len(mail.outbox), 1)
         self.assertNotIn("password", response.data)
         self.assertNotIn("password_hash", response.data)
+        invitation_url = next(
+            line
+            for line in mail.outbox[0].body.splitlines()
+            if "/set-password?" in line
+        )
+        invitation_token = parse_qs(urlsplit(invitation_url).query)["token"][0]
+        self.assertNotIn(invitation_token, str(response.data))
+        invitation = SupportAccountInvitation.objects.get(support_user=user)
+        self.assertEqual(
+            invitation.token_hash,
+            hash_support_invitation_token(invitation_token),
+        )
+        self.assertNotEqual(invitation.token_hash, invitation_token)
+        self.assertIn(self.organization_1.name, mail.outbox[0].body)
+        self.assertIn("۲۴ ساعت", mail.outbox[0].body)
         self.assertEqual(response.data["role"], User.Role.ORGANIZATION_SUPPORT)
         self.assertTrue(
             SupportAccountManagementAction.objects.filter(
@@ -306,19 +325,26 @@ class PlatformManagementApiTests(TestCase):
             ).exists()
         )
 
-        verification_token = signing.dumps(
-            {"user_id": user.pk, "email": user.email},
-            salt="users.email_verification",
-            compress=True,
-        )
-        verified = APIClient().post(
-            "/api/auth/verify-email/",
-            {"token": verification_token},
+        setup_password = "Support-Onboard-Password-129!"
+        setup = APIClient().post(
+            "/api/auth/support-invitations/set-password/",
+            {
+                "token": invitation_token,
+                "password": setup_password,
+                "password_confirmation": setup_password,
+            },
             format="json",
         )
-        self.assertEqual(verified.status_code, status.HTTP_200_OK)
+        self.assertEqual(setup.status_code, status.HTTP_200_OK)
         user.refresh_from_db()
+        invitation.refresh_from_db()
+        self.assertTrue(user.check_password(setup_password))
+        self.assertTrue(user.email_verified)
         self.assertTrue(user.is_active)
+        self.assertTrue(user.support_account_enabled)
+        self.assertEqual(user.approval_status, User.ApprovalStatus.APPROVED)
+        self.assertEqual(user.moderation_status, User.ModerationStatus.ACTIVE)
+        self.assertIsNotNone(invitation.used_at)
 
         with override_settings(
             EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
