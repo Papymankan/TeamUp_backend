@@ -1,6 +1,7 @@
 import os
 
 from django.contrib.auth.password_validation import validate_password
+from django.contrib.auth.hashers import make_password
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import migrations
@@ -80,11 +81,11 @@ def bootstrap_initial_global_admin(apps, schema_editor):
         is_staff=True,
         is_superuser=True,
         is_active=True,
+        password=make_password(password),
         email_verified=True,
         approval_status="approved",
         moderation_status="active",
     )
-    admin.set_password(password)
     admin.save(using=database)
 
 

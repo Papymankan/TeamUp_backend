@@ -3,10 +3,10 @@ import os
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from django.apps import apps as django_apps
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.test import TestCase
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, TransactionTestCase
 from rest_framework.test import APIClient
 
 from apps.users.models import Organization
@@ -17,16 +17,22 @@ VALID_PASSWORD = "Bootstrap-Password-93!"
 BOOTSTRAP_MIGRATION = importlib.import_module(
     "apps.users.migrations.0015_bootstrap_global_admin"
 )
+BOOTSTRAP_MIGRATION_TARGET = ("users", "0015_bootstrap_global_admin")
 
 
 class BootstrapGlobalAdminMigrationTests(TestCase):
     def run_bootstrap(self, variables):
         with patch.dict(os.environ, variables, clear=True):
+            historical_apps = MigrationExecutor(
+                connection
+            ).loader.project_state([BOOTSTRAP_MIGRATION_TARGET]).apps
+            HistoricalUser = historical_apps.get_model("users", "User")
+            self.assertFalse(hasattr(HistoricalUser, "set_password"))
             schema_editor = SimpleNamespace(
                 connection=SimpleNamespace(alias=connection.alias)
             )
             BOOTSTRAP_MIGRATION.bootstrap_initial_global_admin(
-                django_apps,
+                historical_apps,
                 schema_editor,
             )
 
@@ -136,6 +142,42 @@ class BootstrapGlobalAdminMigrationTests(TestCase):
                 with self.assertRaisesRegex(RuntimeError, expected_error):
                     self.run_bootstrap(variables)
         self.assertFalse(User.objects.exists())
+
+
+class BootstrapGlobalAdminExecutorTests(TransactionTestCase):
+    def test_migration_executor_creates_admin_from_historical_model(self):
+        migration_from = ("users", "0014_organizationmanagementaction_and_more")
+        executor = MigrationExecutor(connection)
+        executor.migrate([migration_from])
+
+        with patch.dict(
+            os.environ,
+            {
+                "BOOTSTRAP_ADMIN_ENABLED": "true",
+                "BOOTSTRAP_ADMIN_EMAIL": "executor.admin@example.com",
+                "BOOTSTRAP_ADMIN_PASSWORD": VALID_PASSWORD,
+            },
+            clear=True,
+        ):
+            MigrationExecutor(connection).migrate([BOOTSTRAP_MIGRATION_TARGET])
+
+        admin = User.objects.get(email="executor.admin@example.com")
+        self.assertEqual(admin.role, User.Role.GLOBAL_ADMIN)
+        self.assertIsNone(admin.organization)
+        self.assertTrue(admin.is_staff)
+        self.assertTrue(admin.is_superuser)
+        self.assertTrue(admin.is_active)
+        self.assertTrue(admin.email_verified)
+        self.assertEqual(admin.approval_status, User.ApprovalStatus.APPROVED)
+        self.assertEqual(admin.moderation_status, User.ModerationStatus.ACTIVE)
+        self.assertTrue(admin.check_password(VALID_PASSWORD))
+        self.assertNotEqual(admin.password, VALID_PASSWORD)
+
+    def tearDown(self):
+        with patch.dict(os.environ, {"BOOTSTRAP_ADMIN_ENABLED": "false"}):
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
+        super().tearDown()
 
 
 class CurrentUserEndpointTests(TestCase):
