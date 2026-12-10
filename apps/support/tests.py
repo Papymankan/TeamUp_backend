@@ -3,7 +3,7 @@ from smtplib import SMTPException
 from unittest.mock import patch
 
 from django.core import mail
-from django.db import connection
+from django.db import DatabaseError, connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
@@ -12,6 +12,8 @@ from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from apps.users.models import Organization, User
+from apps.notifications.models import Notification
+from apps.notifications.services import create_notification
 
 from .models import (
     SupportSpecialization,
@@ -807,6 +809,18 @@ class SupportTicketApiTests(TestCase):
         self.assertEqual(reply.status_code, status.HTTP_201_CREATED)
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, [self.member_1.email])
+        support_reply_notification = Notification.objects.get(
+            recipient=self.member_1,
+            event_type="support_reply",
+        )
+        self.assertEqual(
+            support_reply_notification.action,
+            {
+                "type": "navigate",
+                "target_type": "ticket",
+                "target_id": self.ticket_1.pk,
+            },
+        )
 
         mail.outbox.clear()
         with override_settings(
@@ -846,6 +860,49 @@ class SupportTicketApiTests(TestCase):
                 )
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(mail.outbox[0].to, [self.support_1_other.email])
+        notification = Notification.objects.get(
+            recipient=self.support_1_other,
+            event_type="ticket_member_reply",
+        )
+        self.assertEqual(
+            notification.action,
+            {
+                "type": "navigate",
+                "target_type": "ticket",
+                "target_id": self.ticket_1.pk,
+            },
+        )
+        self.assertFalse(
+            Notification.objects.filter(
+                recipient=self.support_1,
+                event_type="ticket_member_reply",
+            ).exists()
+        )
+        self.assertFalse(
+            Notification.objects.filter(
+                recipient=self.support_2,
+                event_type="ticket_member_reply",
+            ).exists()
+        )
+        create_notification(
+            recipient=self.support_1_other,
+            title="پاسخ جدید از عضو",
+            message=f'عضو به درخواست "{self.ticket_1.subject}" پاسخ داد.',
+            event_type="ticket_member_reply",
+            action={
+                "type": "navigate",
+                "target_type": "ticket",
+                "target_id": self.ticket_1.pk,
+            },
+            dedupe_key=f"ticket-member-reply:{response.data['id']}",
+        )
+        self.assertEqual(
+            Notification.objects.filter(
+                recipient=self.support_1_other,
+                event_type="ticket_member_reply",
+            ).count(),
+            1,
+        )
 
         self.ticket_1.refresh_from_db()
         self.ticket_1.status = SupportTicket.Status.OPEN
@@ -877,6 +934,46 @@ class SupportTicketApiTests(TestCase):
             SupportTicket.objects.filter(
                 subject="Persist despite mail error",
                 created_by=self.member_1,
+            ).exists()
+        )
+
+    def test_member_reply_without_assignment_does_not_create_in_app_notification(self):
+        self._authenticate(self.member_1)
+        response = self.client.post(
+            f"{TICKETS_URL}{self.ticket_1.pk}/messages/",
+            {"message": "Unassigned ticket follow-up."},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(
+            Notification.objects.filter(
+                event_type="ticket_member_reply",
+                action__target_id=self.ticket_1.pk,
+            ).exists()
+        )
+
+    def test_member_reply_notification_failure_does_not_rollback_reply(self):
+        self.ticket_1.assigned_to = self.support_1
+        self.ticket_1.save(update_fields=["assigned_to", "updated_at"])
+        self._authenticate(self.member_1)
+
+        with patch(
+            "apps.notifications.models.Notification.objects.get_or_create",
+            side_effect=DatabaseError("notification storage unavailable"),
+        ):
+            with self.assertLogs("apps.notifications.services", level="ERROR"):
+                response = self.client.post(
+                    f"{TICKETS_URL}{self.ticket_1.pk}/messages/",
+                    {"message": "Persist despite notification error."},
+                    format="json",
+                )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(
+            SupportTicketMessage.objects.filter(
+                ticket=self.ticket_1,
+                message="Persist despite notification error.",
             ).exists()
         )
 

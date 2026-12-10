@@ -107,6 +107,18 @@ class RegistrationApprovalTests(TestCase):
         )
         self.assertEqual(inactive.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_registration_rejects_removed_university_field(self):
+        response = self.client.post(
+            REGISTER_URL,
+            self.registration_payload(university="University of Tehran"),
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(
+            User.objects.filter(email="new-member@example.com").exists()
+        )
+
     def test_registration_starts_member_pending_unverified_inactive(self):
         response = self.client.post(
             REGISTER_URL,

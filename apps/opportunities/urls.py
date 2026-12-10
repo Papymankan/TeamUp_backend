@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     OpportunityCloseView,
     OpportunityDetailView,
+    OpportunityBookmarkView,
     OpportunityListCreateView,
     OpportunityMineView,
     OpportunityPublishView,
@@ -23,6 +24,11 @@ urlpatterns = [
         "<int:pk>/apply/",
         ApplyToOpportunityView.as_view(),
         name="opportunity-apply",
+    ),
+    path(
+        "<int:pk>/bookmark/",
+        OpportunityBookmarkView.as_view(),
+        name="opportunity-bookmark",
     ),
     path(
         "<int:pk>/applications/",

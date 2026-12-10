@@ -206,7 +206,6 @@ class StageThreeProfileAPITests(TestCase):
                 "bio": "Researching academic opportunities.",
                 "github_url": "https://github.com/example",
                 "linkedin_url": "https://www.linkedin.com/in/example",
-                "university": "University of Tehran",
                 "major": "Computer Engineering",
                 "start_year": 2022,
                 "graduation_year": 2028,
@@ -230,12 +229,23 @@ class StageThreeProfileAPITests(TestCase):
             self.user.profile.linkedin_url,
             "https://www.linkedin.com/in/example",
         )
+        self.assertNotIn("university", response.data)
+        self.assertFalse(hasattr(self.user.profile, "university"))
         self.assertEqual(self.user.profile.major.name, "Computer Engineering")
         self.assertEqual(self.user.profile.start_year, 2022)
         self.assertEqual(self.user.profile.graduation_year, 2028)
         self.assertTrue(self.user.profile.is_currently_studying)
         self.assertEqual(self.user.profile.study_year, 3)
         self.assertEqual(self.user.profile.weekly_available_hours, Decimal("15.50"))
+
+    def test_profile_api_rejects_removed_university_field(self):
+        response = self.client.patch(
+            "/api/profile/",
+            {"university": "Not accepted"},
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(hasattr(self.user.profile, "university"))
 
     def test_profile_missing_profile_is_created_safely(self):
         self.user.profile.delete()

@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "apps.applications.apps.ApplicationsConfig",
     "apps.support.apps.SupportConfig",
     "apps.recommendations.apps.RecommendationsConfig",
+    "apps.notifications.apps.NotificationsConfig",
 ]
 
 MIDDLEWARE = [

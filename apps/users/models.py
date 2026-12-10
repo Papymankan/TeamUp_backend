@@ -537,7 +537,6 @@ class Profile(models.Model):
     bio = models.TextField(blank=True)
     github_url = models.URLField(blank=True)
     linkedin_url = models.URLField(blank=True)
-    university = models.CharField(max_length=255, blank=True)
     legacy_major = models.CharField(max_length=255, blank=True)
     major = models.ForeignKey(
         Major,

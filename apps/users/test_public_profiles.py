@@ -5,8 +5,8 @@ from rest_framework.test import APIClient
 from .models import (
     Interest,
     Major,
+    Organization,
     PortfolioItem,
-    Profile,
     Skill,
     UserInterest,
     UserSkill,
@@ -38,7 +38,6 @@ class PublicProfileAPITests(TestCase):
         self.target.profile.headline = "Building products with data and design."
         self.target.profile.github_url = "https://github.com/ali"
         self.target.profile.linkedin_url = "https://www.linkedin.com/in/ali"
-        self.target.profile.university = "KNTU University"
         self.target.profile.major, _ = Major.objects.get_or_create(
             name="Computer Engineering"
         )
@@ -85,13 +84,18 @@ class PublicProfileAPITests(TestCase):
                 "first_name",
                 "last_name",
                 "date_joined",
+                "organization",
                 "profile",
                 "skills",
                 "interests",
                 "portfolio",
             },
         )
-        self.assertEqual(response.data["profile"]["university"], "KNTU University")
+        self.assertEqual(
+            response.data["organization"]["id"],
+            self.target.organization_id,
+        )
+        self.assertNotIn("university", response.data["profile"])
         self.assertEqual(
             response.data["profile"]["headline"],
             "Building products with data and design.",
@@ -159,7 +163,15 @@ class PublicProfileAPITests(TestCase):
 
 class PublicProfileSearchTests(TestCase):
     def setUp(self):
-        self.viewer = User.objects.create_user(
+        self.kntu = Organization.objects.create(
+            name="KNTU University",
+            slug="kntu-search",
+        )
+        self.tehran = Organization.objects.create(
+            name="Tehran University",
+            slug="tehran-search",
+        )
+        self.viewer = User.objects.create_superuser(
             email="search-viewer@example.com",
             password=VALID_PASSWORD,
             first_name="Viewer",
@@ -171,7 +183,7 @@ class PublicProfileSearchTests(TestCase):
             "alice@example.com",
             "Alice",
             "Smith",
-            university="KNTU University",
+            organization=self.kntu,
             major="Computer Engineering",
             start_year=2019,
             headline="Building useful web tools.",
@@ -181,14 +193,11 @@ class PublicProfileSearchTests(TestCase):
             "bob@example.com",
             "Bob",
             "Jones",
-            university="Tehran University",
+            organization=self.tehran,
             major="Biology",
             start_year=2021,
             bio="Interested in environmental studies.",
         )
-        self.viewer.profile.university = "KNTU University"
-        self.viewer.profile.save()
-
         react, _ = Skill.objects.get_or_create(name="React")
         react_native, _ = Skill.objects.get_or_create(name="React Native")
         UserSkill.objects.create(user=self.alice, skill=react)
@@ -203,7 +212,7 @@ class PublicProfileSearchTests(TestCase):
             "inactive@example.com",
             "Inactive",
             "Student",
-            university="KNTU",
+            organization=self.kntu,
             major="Computer Science",
             start_year=2019,
         )
@@ -214,19 +223,22 @@ class PublicProfileSearchTests(TestCase):
             "no-profile@example.com",
             "No",
             "Profile",
-            university="KNTU",
+            organization=self.kntu,
             major="Computer Science",
             start_year=2019,
         )
         self.without_profile.profile.delete()
 
     @staticmethod
-    def _create_user(email, first_name, last_name, **profile_fields):
+    def _create_user(email, first_name, last_name, organization=None, **profile_fields):
+        if organization is None:
+            organization = Organization.objects.get(slug="organization-1")
         user = User.objects.create_user(
             email=email,
             password=VALID_PASSWORD,
             first_name=first_name,
             last_name=last_name,
+            organization=organization,
         )
         for field, value in profile_fields.items():
             if field == "major":
@@ -252,7 +264,7 @@ class PublicProfileSearchTests(TestCase):
         )
         self.assertEqual(alice_card["headline"], "Building useful web tools.")
 
-    def test_general_search_matches_name_university_major_and_bio(self):
+    def test_general_search_matches_name_organization_major_and_bio(self):
         for term in ("ali", "smith", "kntu", "engineering", "GIS research"):
             with self.subTest(term=term):
                 response = self.client.get("/api/users/", {"search": term})
@@ -266,13 +278,13 @@ class PublicProfileSearchTests(TestCase):
 
         filter_response = anonymous_client.get(
             "/api/users/",
-            {"university": "KNTU", "skill": "React"},
+            {"organization": self.kntu.pk, "skill": "React"},
         )
         self.assertEqual(filter_response.status_code, 401)
 
     def test_individual_filters_match_case_insensitively(self):
         cases = (
-            ({"university": "kNtU"}, self.alice.pk),
+            ({"organization": self.kntu.pk}, self.alice.pk),
             ({"major": "computer"}, self.alice.pk),
             ({"start_year": "2019"}, self.alice.pk),
             ({"year": "2019"}, self.alice.pk),
@@ -288,7 +300,7 @@ class PublicProfileSearchTests(TestCase):
         response = self.client.get(
             "/api/users/",
             {
-                "university": "KNTU",
+                "organization": self.kntu.pk,
                 "major": "Computer",
                 "start_year": "2019",
                 "skill": "React",
@@ -312,7 +324,6 @@ class PublicProfileSearchTests(TestCase):
                 f"page-{index}@example.com",
                 f"Student{index}",
                 "Tester",
-                university="Pagination University",
             )
 
         default_response = self.client.get("/api/users/")
@@ -340,7 +351,7 @@ class PublicProfileSearchTests(TestCase):
         self.assertTrue(
             {
                 "search",
-                "university",
+                "organization",
                 "major",
                 "start_year",
                 "year",
@@ -380,5 +391,137 @@ class PublicProfileSearchTests(TestCase):
             "PublicProfileFields"
         ]["properties"]
         self.assertIn("headline", profile_properties)
+        self.assertIn("organization", detail_properties)
+        self.assertIn("organization", summary_properties)
+        self.assertNotIn("university", profile_properties)
+        self.assertNotIn("university", detail_properties)
+        self.assertNotIn("university", summary_properties)
         self.assertNotIn("email", detail_properties)
         self.assertNotIn("password", detail_properties)
+
+    def test_university_query_parameter_is_rejected(self):
+        response = self.client.get("/api/users/", {"university": "KNTU"})
+
+        self.assertEqual(response.status_code, 400)
+
+
+class UserDirectoryOrganizationScopeTests(TestCase):
+    def setUp(self):
+        self.organization_1 = Organization.objects.get(slug="organization-1")
+        self.organization_2 = Organization.objects.get(slug="organization-2")
+        self.member_1 = self._user(
+            "directory-member-1@example.com",
+            User.Role.MEMBER,
+            self.organization_1,
+        )
+        self.member_2 = self._user(
+            "directory-member-2@example.com",
+            User.Role.MEMBER,
+            self.organization_2,
+        )
+        self.member_1_peer = self._user(
+            "directory-member-peer@example.com",
+            User.Role.MEMBER,
+            self.organization_1,
+        )
+        self.support_1 = self._user(
+            "directory-support-1@example.com",
+            User.Role.ORGANIZATION_SUPPORT,
+            self.organization_1,
+        )
+        self.support_2 = self._user(
+            "directory-support-2@example.com",
+            User.Role.ORGANIZATION_SUPPORT,
+            self.organization_2,
+        )
+        self.global_admin = User.objects.create_superuser(
+            email="directory-admin@example.com",
+            password=VALID_PASSWORD,
+        )
+        self.client = APIClient()
+
+    @staticmethod
+    def _user(email, role, organization):
+        return User.objects.create_user(
+            email=email,
+            password=VALID_PASSWORD,
+            role=role,
+            organization=organization,
+        )
+
+    def _list_as(self, user, params=None):
+        self.client.force_authenticate(user=user)
+        return self.client.get("/api/users/", params or {})
+
+    def test_member_sees_only_own_organization_members(self):
+        response = self._list_as(self.member_1)
+
+        self.assertEqual(response.status_code, 200)
+        returned_ids = {result["id"] for result in response.data["results"]}
+        self.assertEqual(returned_ids, {self.member_1_peer.pk})
+        self.assertNotIn(self.member_2.pk, returned_ids)
+        self.assertNotIn(self.support_1.pk, returned_ids)
+        self.assertNotIn(self.support_2.pk, returned_ids)
+
+    def test_member_cannot_override_organization_scope(self):
+        response = self._list_as(
+            self.member_1,
+            {"organization": self.organization_2.pk},
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_support_sees_only_own_organization_members(self):
+        response = self._list_as(self.support_1)
+
+        self.assertEqual(response.status_code, 200)
+        returned_ids = {result["id"] for result in response.data["results"]}
+        self.assertEqual(
+            returned_ids,
+            {self.member_1.pk, self.member_1_peer.pk},
+        )
+        self.assertNotIn(self.member_2.pk, returned_ids)
+        self.assertNotIn(self.support_1.pk, returned_ids)
+        self.assertNotIn(self.support_2.pk, returned_ids)
+
+    def test_support_cannot_override_organization_scope(self):
+        response = self._list_as(
+            self.support_1,
+            {"organization": self.organization_2.pk},
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_global_admin_sees_all_members_and_can_filter_by_organization(self):
+        all_members = self._list_as(self.global_admin)
+        self.assertEqual(all_members.status_code, 200)
+        all_ids = {result["id"] for result in all_members.data["results"]}
+        self.assertEqual(
+            all_ids,
+            {self.member_1.pk, self.member_1_peer.pk, self.member_2.pk},
+        )
+
+        organization_members = self._list_as(
+            self.global_admin,
+            {"organization": self.organization_2.pk},
+        )
+        self.assertEqual(organization_members.status_code, 200)
+        self.assertEqual(
+            {result["id"] for result in organization_members.data["results"]},
+            {self.member_2.pk},
+        )
+
+    def test_invalid_organization_filter_is_rejected(self):
+        for value in ("not-an-id", "999999"):
+            with self.subTest(value=value):
+                response = self._list_as(
+                    self.global_admin,
+                    {"organization": value},
+                )
+                self.assertEqual(response.status_code, 400)
+
+    def test_detail_does_not_expose_support_accounts(self):
+        self.client.force_authenticate(user=self.member_1)
+        response = self.client.get(f"/api/users/{self.support_1.pk}/")
+
+        self.assertEqual(response.status_code, 404)

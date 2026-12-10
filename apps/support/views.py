@@ -12,6 +12,7 @@ from apps.users.models import User
 from apps.users.organization_isolation import filter_support_tickets_for_user
 from apps.users.pagination import PublicProfilePagination
 from apps.users.permissions import IsGlobalAdminOrOrganizationSupport, IsMember
+from apps.notifications.services import create_notification
 
 from .email_utils import (
     MEMBER_REPLIED,
@@ -298,6 +299,37 @@ class SupportTicketMessageView(APIView):
                     "updated_at",
                 ]
             )
+            if (
+                request.user.role == User.Role.MEMBER
+                and ticket.assigned_to_id
+                and ticket.assigned_to.role == User.Role.ORGANIZATION_SUPPORT
+                and ticket.assigned_to.organization_id == ticket.organization_id
+            ):
+                create_notification(
+                    recipient=ticket.assigned_to,
+                    title="پاسخ جدید از عضو",
+                    message=f'عضو به درخواست "{ticket.subject}" پاسخ داد.',
+                    event_type="ticket_member_reply",
+                    action={
+                        "type": "navigate",
+                        "target_type": "ticket",
+                        "target_id": ticket.pk,
+                    },
+                    dedupe_key=f"ticket-member-reply:{message.pk}",
+                )
+            elif request.user.role == User.Role.ORGANIZATION_SUPPORT:
+                create_notification(
+                    recipient=ticket.created_by,
+                    title="پاسخ جدید به درخواست پشتیبانی",
+                    message=f'تیم پشتیبانی به درخواست "{ticket.subject}" پاسخ داد.',
+                    event_type="support_reply",
+                    action={
+                        "type": "navigate",
+                        "target_type": "ticket",
+                        "target_id": ticket.pk,
+                    },
+                    dedupe_key=f"support-reply:{message.pk}",
+                )
             transaction.on_commit(
                 lambda current_ticket_id=ticket.pk, current_message_id=message.pk: (
                     send_ticket_notification(
@@ -349,6 +381,18 @@ class SupportTicketAssignView(APIView):
             else:
                 event_type = SupportTicketEvent.EventType.ASSIGNED
                 description = "درخواست به کارشناس پشتیبانی ارجاع شد."
+                create_notification(
+                    recipient=assigned_to,
+                    title="درخواست پشتیبانی به شما ارجاع شد",
+                    message=f'درخواست "{ticket.subject}" به شما ارجاع شد.',
+                    event_type="ticket_assigned",
+                    action={
+                        "type": "navigate",
+                        "target_type": "ticket",
+                        "target_id": ticket.pk,
+                    },
+                    dedupe_key=f"ticket-assigned:{ticket.pk}:{assigned_to.pk}",
+                )
             _record_ticket_event(ticket, request.user, event_type, description)
 
         return _ticket_detail_response(ticket, request)
@@ -381,6 +425,18 @@ class SupportTicketResolveView(APIView):
                 request.user,
                 SupportTicketEvent.EventType.RESOLVED,
                 "درخواست پشتیبانی حل شد.",
+            )
+            create_notification(
+                recipient=ticket.created_by,
+                title="درخواست پشتیبانی حل شد",
+                message=f'درخواست "{ticket.subject}" حل شد.',
+                event_type="ticket_resolved",
+                action={
+                    "type": "navigate",
+                    "target_type": "ticket",
+                    "target_id": ticket.pk,
+                },
+                dedupe_key=f"ticket-status:{ticket.pk}:resolved",
             )
             transaction.on_commit(
                 lambda ticket_id=ticket.pk: send_ticket_notification(
@@ -424,6 +480,18 @@ class SupportTicketCloseView(APIView):
                 request.user,
                 SupportTicketEvent.EventType.CLOSED,
                 "درخواست پشتیبانی بسته شد.",
+            )
+            create_notification(
+                recipient=ticket.created_by,
+                title="درخواست پشتیبانی بسته شد",
+                message=f'درخواست "{ticket.subject}" بسته شد.',
+                event_type="ticket_closed",
+                action={
+                    "type": "navigate",
+                    "target_type": "ticket",
+                    "target_id": ticket.pk,
+                },
+                dedupe_key=f"ticket-status:{ticket.pk}:closed",
             )
         return _ticket_detail_response(ticket, request)
 

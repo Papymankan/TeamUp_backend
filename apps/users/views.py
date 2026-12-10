@@ -28,6 +28,8 @@ from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenViewBase
 
+from apps.notifications.services import create_notification
+
 from .email_utils import password_reset_expiration_message, send_auth_email
 from .organization_isolation import filter_users_for_user
 from .models import (
@@ -709,8 +711,8 @@ class PortfolioItemTypeListView(APIView):
 
 
 PUBLIC_PROFILE_SEARCH_PARAMETERS = [
-    OpenApiParameter("search", str, OpenApiParameter.QUERY, description="Case-insensitive name, university, major, or bio search."),
-    OpenApiParameter("university", str, OpenApiParameter.QUERY, description="Case-insensitive partial university match."),
+    OpenApiParameter("search", str, OpenApiParameter.QUERY, description="Case-insensitive name, organization, major, or bio search."),
+    OpenApiParameter("organization", int, OpenApiParameter.QUERY, description="Organization ID; available to Global Admin only."),
     OpenApiParameter("major", str, OpenApiParameter.QUERY, description="Case-insensitive partial major match."),
     OpenApiParameter("start_year", int, OpenApiParameter.QUERY, description="Filter by calendar start year."),
     OpenApiParameter("year", int, OpenApiParameter.QUERY, description="Alias for start_year."),
@@ -738,16 +740,29 @@ class PublicProfileListView(generics.ListAPIView):
         filters.is_valid(raise_exception=True)
         values = filters.validated_data
 
-        queryset = filter_users_for_user(
-            User.objects.filter(
-                is_active=True,
-                profile__isnull=False,
-            ),
-            self.request.user,
+        queryset = User.objects.filter(
+            role=User.Role.MEMBER,
+            is_active=True,
+            profile__isnull=False,
         )
+        organization = values.get("organization")
+        if self.request.user.role == User.Role.GLOBAL_ADMIN:
+            if organization is not None:
+                queryset = queryset.filter(organization_id=organization.pk)
+        else:
+            if organization is not None:
+                raise serializers.ValidationError(
+                    {
+                        "organization": (
+                            "فقط مدیر کل می‌تواند سازمان را برای فهرست کاربران "
+                            "انتخاب کند."
+                        )
+                    }
+                )
+            queryset = filter_users_for_user(queryset, self.request.user)
         if self.request.user is not None and self.request.user.is_authenticated:
             queryset = queryset.exclude(pk=self.request.user.pk)
-        queryset = queryset.select_related("profile").prefetch_related(
+        queryset = queryset.select_related("profile", "organization").prefetch_related(
             "user_skills__skill",
             "user_interests__interest",
         )
@@ -757,14 +772,10 @@ class PublicProfileListView(generics.ListAPIView):
             queryset = queryset.filter(
                 Q(first_name__icontains=search)
                 | Q(last_name__icontains=search)
-                | Q(profile__university__icontains=search)
+                | Q(organization__name__icontains=search)
                 | Q(profile__major__name__icontains=search)
                 | Q(profile__bio__icontains=search)
             )
-
-        university = values.get("university", "").strip()
-        if university:
-            queryset = queryset.filter(profile__university__icontains=university)
 
         major = values.get("major", "").strip()
         if major:
@@ -791,8 +802,11 @@ class PublicProfileDetailView(generics.RetrieveAPIView):
 
     def get_queryset(self):
         return filter_users_for_user(
-            User.objects.filter(is_active=True)
-            .select_related("profile")
+            User.objects.filter(
+                role=User.Role.MEMBER,
+                is_active=True,
+            )
+            .select_related("profile", "organization")
             .prefetch_related(
                 "user_skills__skill",
                 "user_interests__interest",
@@ -899,6 +913,32 @@ class RegistrationReviewActionView(APIView):
                 "rejection_reason",
             ]
         )
+        if self.action_status == User.ApprovalStatus.APPROVED:
+            create_notification(
+                recipient=user,
+                title="ثبت‌نام شما تأیید شد",
+                message="ثبت‌نام شما در TeamUp تأیید شد.",
+                event_type="registration_approved",
+                action={
+                    "type": "navigate",
+                    "target_type": "account",
+                    "target_id": user.pk,
+                },
+                dedupe_key=f"registration-approved:{user.pk}",
+            )
+        else:
+            create_notification(
+                recipient=user,
+                title="نتیجه بررسی ثبت‌نام",
+                message="متأسفانه درخواست عضویت شما در TeamUp تأیید نشد.",
+                event_type="registration_rejected",
+                action={
+                    "type": "navigate",
+                    "target_type": "account",
+                    "target_id": user.pk,
+                },
+                dedupe_key=f"registration-rejected:{user.pk}",
+            )
 
         if self.action_status == User.ApprovalStatus.APPROVED:
             logger.info(
@@ -1050,6 +1090,18 @@ class UserModerationActionView(APIView):
                     reason=reason,
                     suspension_until=suspended_until,
                 )
+                create_notification(
+                    recipient=target,
+                    title="حساب شما تعلیق شد",
+                    message="حساب کاربری شما موقتاً تعلیق شده است.",
+                    event_type="account_suspended",
+                    action={
+                        "type": "navigate",
+                        "target_type": "account",
+                        "target_id": target.pk,
+                    },
+                    dedupe_key=f"user-suspended:{target.pk}:{audit.pk}",
+                )
             elif self.action == UserModerationAction.Action.UNSUSPEND:
                 serializer = ModerationReasonSerializer(data=request.data)
                 serializer.is_valid(raise_exception=True)
@@ -1074,6 +1126,18 @@ class UserModerationActionView(APIView):
                     organization=target.organization,
                     action=UserModerationAction.Action.UNSUSPEND,
                     reason=reason,
+                )
+                create_notification(
+                    recipient=target,
+                    title="تعلیق حساب شما پایان یافت",
+                    message="حساب کاربری شما دوباره فعال شد.",
+                    event_type="account_restored",
+                    action={
+                        "type": "navigate",
+                        "target_type": "account",
+                        "target_id": target.pk,
+                    },
+                    dedupe_key=f"user-restored:{target.pk}:{audit.pk}",
                 )
             elif self.action == UserModerationAction.Action.BAN:
                 if request.user.role != User.Role.GLOBAL_ADMIN:
@@ -1103,6 +1167,18 @@ class UserModerationActionView(APIView):
                     organization=target.organization,
                     action=UserModerationAction.Action.BAN,
                     reason=reason,
+                )
+                create_notification(
+                    recipient=target,
+                    title="حساب شما مسدود شد",
+                    message="حساب کاربری شما مسدود شده است.",
+                    event_type="account_suspended",
+                    action={
+                        "type": "navigate",
+                        "target_type": "account",
+                        "target_id": target.pk,
+                    },
+                    dedupe_key=f"user-banned:{target.pk}:{audit.pk}",
                 )
             else:
                 raise serializers.ValidationError("عملیات نامعتبر است.")

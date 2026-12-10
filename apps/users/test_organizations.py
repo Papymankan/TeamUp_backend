@@ -154,3 +154,74 @@ class OrganizationMigrationTests(TransactionTestCase):
         self.assertEqual(opportunity.organization_id, organization_1.pk)
         self.assertEqual(application.opportunity_id, opportunity.pk)
         self.assertEqual(application.applicant_id, user.pk)
+
+
+class RemoveProfileUniversityMigrationTests(TransactionTestCase):
+    migrate_from = [("users", "0016_support_account_invitations")]
+    migrate_to = [("users", "0017_remove_profile_university")]
+
+    def setUp(self):
+        super().setUp()
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.migrate_from)
+        old_apps = executor.loader.project_state(self.migrate_from).apps
+
+        HistoricalOrganization = old_apps.get_model("users", "Organization")
+        HistoricalUser = old_apps.get_model("users", "User")
+        HistoricalProfile = old_apps.get_model("users", "Profile")
+        organization, _ = HistoricalOrganization.objects.get_or_create(
+            slug="university-removal-org",
+            defaults={
+                "name": "University Removal Organization",
+                "is_active": True,
+            },
+        )
+        self.organization_id = organization.pk
+        self.organization_snapshot = (
+            organization.name,
+            organization.slug,
+            organization.is_active,
+        )
+        user = HistoricalUser.objects.create(
+            email="remove-university-migration@example.com",
+            password="!",
+            is_active=True,
+            email_verified=True,
+            approval_status="approved",
+            role="member",
+            organization=organization,
+        )
+        HistoricalProfile.objects.create(
+            user=user,
+            university="Obsolete text",
+        )
+        self.user_id = user.pk
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.migrate_to)
+        executor.loader.build_graph()
+
+    def tearDown(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        super().tearDown()
+
+    def test_removal_preserves_organization_and_user_relationships(self):
+        apps = MigrationExecutor(connection).loader.project_state(
+            self.migrate_to
+        ).apps
+        Organization = apps.get_model("users", "Organization")
+        User = apps.get_model("users", "User")
+        Profile = apps.get_model("users", "Profile")
+
+        organization = Organization.objects.get(pk=self.organization_id)
+        user = User.objects.get(pk=self.user_id)
+        profile = Profile.objects.get(user_id=self.user_id)
+
+        self.assertEqual(
+            (organization.name, organization.slug, organization.is_active),
+            self.organization_snapshot,
+        )
+        self.assertEqual(user.organization_id, self.organization_id)
+        self.assertNotIn("university", {field.name for field in Profile._meta.fields})
+        self.assertIsNotNone(profile.pk)

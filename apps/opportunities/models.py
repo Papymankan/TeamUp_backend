@@ -100,6 +100,35 @@ class Opportunity(models.Model):
         return self.title
 
 
+class Bookmark(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="opportunity_bookmarks",
+    )
+    opportunity = models.ForeignKey(
+        Opportunity,
+        on_delete=models.CASCADE,
+        related_name="bookmarks",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "opportunity"],
+                name="opp_bookmark_user_opportunity_unique",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["user", "-created_at"],
+                name="opp_bookmark_user_created_idx",
+            ),
+        ]
+
+
 class OpportunityModerationAction(models.Model):
     class Action(models.TextChoices):
         SUSPEND = "suspend", "Suspend"

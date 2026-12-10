@@ -208,6 +208,7 @@ class OpportunitySerializer(serializers.ModelSerializer):
     owner = OpportunityOwnerSerializer(read_only=True)
     skills = OpportunitySkillSerializer(many=True, read_only=True)
     interests = OpportunityInterestSerializer(many=True, read_only=True)
+    is_bookmarked = serializers.BooleanField(read_only=True, default=False)
     category = serializers.ChoiceField(
         choices=PortfolioItem.ItemType.choices,
         read_only=True,
@@ -229,6 +230,7 @@ class OpportunitySerializer(serializers.ModelSerializer):
             "updated_at",
             "published_at",
             "closed_at",
+            "is_bookmarked",
         )
         read_only_fields = fields
 
@@ -280,6 +282,11 @@ class OpportunityDetailSerializer(OpportunitySerializer):
         if application is None:
             return None
         return CurrentUserApplicationSerializer(application).data
+
+
+class BookmarkSerializer(serializers.Serializer):
+    opportunity = OpportunitySerializer(read_only=True)
+    bookmarked_at = serializers.DateTimeField(source="created_at", read_only=True)
 
 
 class HomePageMetadataSerializer(serializers.Serializer):

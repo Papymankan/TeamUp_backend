@@ -338,7 +338,6 @@ class ProfileSerializer(StrictInputMixin, serializers.ModelSerializer):
             "bio",
             "github_url",
             "linkedin_url",
-            "university",
             "major",
             "start_year",
             "graduation_year",
@@ -547,7 +546,6 @@ class PublicProfileFieldsSerializer(serializers.ModelSerializer):
             "bio",
             "github_url",
             "linkedin_url",
-            "university",
             "major",
             "start_year",
             "graduation_year",
@@ -578,7 +576,15 @@ class PublicPortfolioItemSerializer(serializers.ModelSerializer):
         fields = ("title", "description", "url", "item_type", "created_at")
 
 
+class OrganizationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Organization
+        fields = ("id", "name", "slug")
+        read_only_fields = fields
+
+
 class PublicProfileDetailSerializer(serializers.ModelSerializer):
+    organization = OrganizationSerializer(read_only=True)
     profile = serializers.SerializerMethodField()
     skills = serializers.SerializerMethodField()
     interests = serializers.SerializerMethodField()
@@ -591,6 +597,7 @@ class PublicProfileDetailSerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "date_joined",
+            "organization",
             "profile",
             "skills",
             "interests",
@@ -633,7 +640,7 @@ class PublicProfileDetailSerializer(serializers.ModelSerializer):
 
 class PublicProfileSummarySerializer(serializers.ModelSerializer):
     headline = serializers.CharField(source="profile.headline")
-    university = serializers.CharField(source="profile.university")
+    organization = OrganizationSerializer(read_only=True)
     major = serializers.CharField(source="profile.major.name", allow_null=True)
     start_year = serializers.IntegerField(source="profile.start_year", allow_null=True)
     graduation_year = serializers.IntegerField(
@@ -654,7 +661,7 @@ class PublicProfileSummarySerializer(serializers.ModelSerializer):
             "first_name",
             "last_name",
             "headline",
-            "university",
+            "organization",
             "major",
             "start_year",
             "graduation_year",
@@ -679,19 +686,28 @@ class PublicProfileSummarySerializer(serializers.ModelSerializer):
 
 class PublicProfileSearchSerializer(serializers.Serializer):
     search = serializers.CharField(required=False, allow_blank=True)
-    university = serializers.CharField(required=False, allow_blank=True)
+    organization = serializers.PrimaryKeyRelatedField(
+        queryset=Organization.objects.all(),
+        required=False,
+    )
     major = serializers.CharField(required=False, allow_blank=True)
     start_year = serializers.IntegerField(required=False, min_value=1)
     year = serializers.IntegerField(required=False, min_value=1)
     skill = serializers.CharField(required=False, allow_blank=True)
     interest = serializers.CharField(required=False, allow_blank=True)
 
-
-class OrganizationSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Organization
-        fields = ("id", "name", "slug")
-        read_only_fields = fields
+    def to_internal_value(self, data):
+        if isinstance(data, dict):
+            allowed = set(self.fields) | {"page", "page_size"}
+            unknown_fields = set(data) - allowed
+            if unknown_fields:
+                raise serializers.ValidationError(
+                    {
+                        field: "این پارامتر پشتیبانی نمی‌شود."
+                        for field in sorted(unknown_fields)
+                    }
+                )
+        return super().to_internal_value(data)
 
 
 class CurrentUserSerializer(serializers.ModelSerializer):

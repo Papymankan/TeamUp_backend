@@ -16,6 +16,7 @@ from apps.users.organization_isolation import (
 )
 from apps.users.permissions import IsMember
 from apps.users.pagination import PublicProfilePagination
+from apps.notifications.services import create_notification
 from .email_utils import send_application_status_email
 from .models import Application
 from .serializers import (
@@ -78,6 +79,19 @@ class ApplyToOpportunityView(APIView):
                     opportunity=opportunity,
                     applicant=request.user,
                     message=serializer.validated_data.get("message"),
+                )
+                create_notification(
+                    recipient=opportunity.owner,
+                    title="درخواست جدید دریافت شد",
+                    message=f'درخواست جدیدی برای فرصت "{opportunity.title}" ارسال شد.',
+                    event_type="application_submitted",
+                    action={
+                        "type": "navigate",
+                        "target_type": "opportunity",
+                        "target_id": opportunity.pk,
+                        "section": "applications",
+                    },
+                    dedupe_key=f"application-submitted:{application.pk}",
                 )
         except IntegrityError as error:
             if Application.objects.filter(
@@ -268,6 +282,32 @@ class ApplicationStatusActionView(APIView):
 
             application.status = self.action
             application.save(update_fields=["status", "status_updated_at"])
+            if self.action == Application.Status.ACCEPTED:
+                create_notification(
+                    recipient=application.applicant,
+                    title="درخواست شما پذیرفته شد",
+                    message=f'درخواست شما برای فرصت "{application.opportunity.title}" پذیرفته شد.',
+                    event_type="application_accepted",
+                    action={
+                        "type": "navigate",
+                        "target_type": "opportunity",
+                        "target_id": application.opportunity_id,
+                    },
+                    dedupe_key=f"application-status:{application.pk}:accepted",
+                )
+            elif self.action == Application.Status.REJECTED:
+                create_notification(
+                    recipient=application.applicant,
+                    title="نتیجه درخواست شما",
+                    message=f'درخواست شما برای فرصت "{application.opportunity.title}" رد شد.',
+                    event_type="application_rejected",
+                    action={
+                        "type": "navigate",
+                        "target_type": "opportunity",
+                        "target_id": application.opportunity_id,
+                    },
+                    dedupe_key=f"application-status:{application.pk}:rejected",
+                )
             if self.action in (
                 Application.Status.ACCEPTED,
                 Application.Status.REJECTED,

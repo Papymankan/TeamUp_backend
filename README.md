@@ -223,14 +223,24 @@ deployment that runs `python manage.py migrate`, verify the account can log in,
 then set `BOOTSTRAP_ADMIN_ENABLED=false` and remove the email and password
 variables from the deployment environment.
 
-Profile education data uses `start_year`, optional `graduation_year`, and
-`is_currently_studying`. The old `study_year` values remain stored but are no
-longer exposed or used. Profile discovery supports combining `search`,
-`university`, `major`, `start_year` (or its `year` alias), `skill`, and
-`interest` query parameters. Results are paginated
-with a default page size of 10; `page_size` may be set up to 50. Search results
-contain a brief profile summary, while the individual public-profile endpoint
-includes the profile, skills with proficiency, interests, and portfolio.
+`User.organization` is the authoritative institutional affiliation. Profile
+education data uses `start_year`, optional `graduation_year`, and
+`is_currently_studying`; the legacy `study_year` values remain stored but are
+no longer exposed or used.
+
+`GET /api/users/` is the authenticated Member directory and returns active
+Member accounts only. Members and Organization Support are always scoped to
+their own organization; they cannot select another organization. Global Admin
+can view Members across all organizations and optionally filter with
+`organization=<organization-id>`. Supplying `organization` as a Member or
+Support user returns `400`; invalid organization IDs also return `400`.
+The old `university` query parameter is no longer accepted. Search and filters
+include `search` (name, organization name, major, or bio), `major`,
+`start_year` (or its `year` alias), `skill`, and `interest`. Results are
+paginated with a default page size of 10; `page_size` may be set up to 50.
+Search cards and public-profile details include the user's `organization`
+object. Profile request and response data no longer include an affiliation
+field; registration continues to require an active organization ID.
 
 ## API messages and logs
 

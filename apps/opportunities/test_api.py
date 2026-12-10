@@ -9,8 +9,9 @@ from rest_framework import status
 from rest_framework.test import APIClient
 
 from apps.applications.models import Application
+from apps.notifications.models import Notification
 from apps.users.models import Interest, Organization, PortfolioItem, Skill, User
-from .models import Opportunity
+from .models import Bookmark, Opportunity
 
 
 class OpportunityAPITests(TestCase):
@@ -545,3 +546,244 @@ class OpportunityAPITests(TestCase):
         self.assertNotIn("javascript:", description)
         self.assertNotIn("<img", description)
         self.assertNotIn("onerror", description)
+
+    def test_bookmark_create_is_idempotent_and_delete_is_safe(self):
+        opportunity = self.create_opportunity(
+            status=Opportunity.Status.PUBLISHED,
+        )
+        self.client.force_authenticate(self.applicant)
+
+        created = self.client.post(
+            f"/api/opportunities/{opportunity.pk}/bookmark/"
+        )
+        duplicate = self.client.post(
+            f"/api/opportunities/{opportunity.pk}/bookmark/"
+        )
+
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(duplicate.status_code, status.HTTP_200_OK)
+        self.assertEqual(created.data["opportunity"]["is_bookmarked"], True)
+        self.assertEqual(Notification.objects.count(), 0)
+        self.assertEqual(
+            Bookmark.objects.filter(
+                user=self.applicant,
+                opportunity=opportunity,
+            ).count(),
+            1,
+        )
+
+        deleted = self.client.delete(
+            f"/api/opportunities/{opportunity.pk}/bookmark/"
+        )
+        repeated_delete = self.client.delete(
+            f"/api/opportunities/{opportunity.pk}/bookmark/"
+        )
+        self.assertEqual(deleted.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertEqual(repeated_delete.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(
+            Bookmark.objects.filter(
+                user=self.applicant,
+                opportunity=opportunity,
+            ).exists()
+        )
+
+    def test_bookmark_list_is_user_scoped_paginated_and_visibility_scoped(self):
+        visible = self.create_opportunity(status=Opportunity.Status.PUBLISHED)
+        closed_with_application = self.create_opportunity(
+            title="Applied closed",
+            status=Opportunity.Status.CLOSED,
+        )
+        Application.objects.create(
+            opportunity=closed_with_application,
+            applicant=self.applicant,
+        )
+        inaccessible_closed = self.create_opportunity(
+            title="Unapplied closed",
+            status=Opportunity.Status.CLOSED,
+        )
+        other_organization = Organization.objects.create(
+            name="Bookmark org",
+            slug="bookmark-org",
+        )
+        cross_organization = self.create_opportunity(
+            title="Different org",
+            owner=User.objects.create_user(
+                email="bookmark-org-owner@example.com",
+                password="secure-test-password",
+                organization=other_organization,
+            ),
+            status=Opportunity.Status.PUBLISHED,
+        )
+        Bookmark.objects.create(user=self.applicant, opportunity=visible)
+        Bookmark.objects.create(
+            user=self.applicant,
+            opportunity=closed_with_application,
+        )
+        Bookmark.objects.create(
+            user=self.applicant,
+            opportunity=inaccessible_closed,
+        )
+        Bookmark.objects.create(
+            user=self.applicant,
+            opportunity=cross_organization,
+        )
+        Bookmark.objects.create(user=self.other, opportunity=visible)
+
+        self.client.force_authenticate(self.applicant)
+        response = self.client.get("/api/bookmarks/?page_size=1")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["count"], 2)
+        self.assertEqual(len(response.data["results"]), 1)
+        self.assertIn("bookmarked_at", response.data["results"][0])
+        self.assertIn("opportunity", response.data["results"][0])
+        self.assertTrue(response.data["results"][0]["opportunity"]["is_bookmarked"])
+        ids = {
+            entry["opportunity"]["id"]
+            for entry in self.client.get("/api/bookmarks/").data["results"]
+        }
+        self.assertEqual(ids, {visible.pk, closed_with_application.pk})
+
+    def test_bookmarks_are_member_only(self):
+        opportunity = self.create_opportunity(status=Opportunity.Status.PUBLISHED)
+        support = User.objects.create_user(
+            email="bookmark-support@example.com",
+            password="secure-test-password",
+            role=User.Role.ORGANIZATION_SUPPORT,
+            organization=self.owner.organization,
+        )
+        global_admin = User.objects.create_superuser(
+            email="bookmark-global@example.com",
+            password="secure-test-password",
+        )
+
+        for user in (support, global_admin):
+            self.client.force_authenticate(user)
+            self.assertEqual(
+                self.client.get("/api/bookmarks/").status_code,
+                status.HTTP_403_FORBIDDEN,
+            )
+            self.assertEqual(
+                self.client.post(
+                    f"/api/opportunities/{opportunity.pk}/bookmark/"
+                ).status_code,
+                status.HTTP_403_FORBIDDEN,
+            )
+            self.assertEqual(
+                self.client.delete(
+                    f"/api/opportunities/{opportunity.pk}/bookmark/"
+                ).status_code,
+                status.HTTP_403_FORBIDDEN,
+            )
+
+    def test_bookmarks_follow_visibility_without_deleting_saved_rows(self):
+        opportunity = self.create_opportunity(
+            status=Opportunity.Status.PUBLISHED,
+        )
+        self.client.force_authenticate(self.owner)
+        created = self.client.post(
+            f"/api/opportunities/{opportunity.pk}/bookmark/"
+        )
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+
+        opportunity.status = Opportunity.Status.CLOSED
+        opportunity.save(update_fields=["status", "updated_at"])
+        closed_bookmark = self.client.post(
+            f"/api/opportunities/{opportunity.pk}/bookmark/"
+        )
+        self.assertEqual(closed_bookmark.status_code, status.HTTP_200_OK)
+
+        opportunity.moderation_status = Opportunity.ModerationStatus.SUSPENDED
+        opportunity.save(update_fields=["moderation_status", "updated_at"])
+        suspended_bookmark = self.client.post(
+            f"/api/opportunities/{opportunity.pk}/bookmark/"
+        )
+        self.assertEqual(suspended_bookmark.status_code, status.HTTP_200_OK)
+        self.assertTrue(
+            Bookmark.objects.filter(
+                user=self.owner,
+                opportunity=opportunity,
+            ).exists()
+        )
+
+        other_suspended = self.create_opportunity(
+            owner=self.other,
+            status=Opportunity.Status.PUBLISHED,
+            moderation_status=Opportunity.ModerationStatus.SUSPENDED,
+        )
+        inaccessible = self.client.post(
+            f"/api/opportunities/{other_suspended.pk}/bookmark/"
+        )
+        self.assertEqual(inaccessible.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_is_bookmarked_on_list_and_detail_and_false_for_staff(self):
+        opportunity = self.create_opportunity(
+            status=Opportunity.Status.PUBLISHED,
+        )
+        Bookmark.objects.create(user=self.applicant, opportunity=opportunity)
+
+        self.client.force_authenticate(self.applicant)
+        detail = self.client.get(f"/api/opportunities/{opportunity.pk}/")
+        listing = self.client.get("/api/opportunities/")
+        self.assertTrue(detail.data["is_bookmarked"])
+        self.assertTrue(
+            next(
+                item["is_bookmarked"]
+                for item in listing.data["results"]
+                if item["id"] == opportunity.pk
+            )
+        )
+
+        support = User.objects.create_user(
+            email="bookmark-display-support@example.com",
+            password="secure-test-password",
+            role=User.Role.ORGANIZATION_SUPPORT,
+            organization=self.owner.organization,
+        )
+        global_admin = User.objects.create_superuser(
+            email="bookmark-display-global@example.com",
+            password="secure-test-password",
+        )
+        for staff_user in (support, global_admin):
+            self.client.force_authenticate(staff_user)
+            staff_detail = self.client.get(
+                f"/api/opportunities/{opportunity.pk}/"
+            )
+            self.assertFalse(staff_detail.data["is_bookmarked"])
+
+    def test_opportunity_and_user_deletion_cascade_bookmarks(self):
+        opportunity = self.create_opportunity(
+            status=Opportunity.Status.PUBLISHED,
+        )
+        opportunity_bookmark = Bookmark.objects.create(
+            user=self.applicant,
+            opportunity=opportunity,
+        )
+        opportunity.delete()
+        self.assertFalse(Bookmark.objects.filter(pk=opportunity_bookmark.pk).exists())
+
+        second_opportunity = self.create_opportunity(
+            status=Opportunity.Status.PUBLISHED,
+        )
+        user_bookmark = Bookmark.objects.create(
+            user=self.applicant,
+            opportunity=second_opportunity,
+        )
+        self.applicant.delete()
+        self.assertFalse(Bookmark.objects.filter(pk=user_bookmark.pk).exists())
+
+    def test_opportunity_list_bookmark_annotation_does_not_add_per_row_queries(self):
+        self.create_opportunity(status=Opportunity.Status.PUBLISHED)
+        self.create_opportunity(
+            title="Second public project",
+            status=Opportunity.Status.PUBLISHED,
+        )
+        self.client.force_authenticate(self.applicant)
+
+        with self.assertNumQueries(4):
+            response = self.client.get("/api/opportunities/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(
+            all(item["is_bookmarked"] is False for item in response.data["results"])
+        )

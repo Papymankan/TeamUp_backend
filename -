@@ -9,6 +9,8 @@ paths:
       operationId: account_retrieve
       tags:
       - account
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -31,6 +33,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/PatchedAccount'
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -43,6 +47,8 @@ paths:
       operationId: admin_organizations_list
       tags:
       - admin
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -68,6 +74,8 @@ paths:
             schema:
               $ref: '#/components/schemas/OrganizationManagement'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '201':
           content:
@@ -86,6 +94,8 @@ paths:
         required: true
       tags:
       - admin
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -106,6 +116,8 @@ paths:
         required: true
       tags:
       - admin
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -135,6 +147,8 @@ paths:
             schema:
               $ref: '#/components/schemas/OrganizationManagement'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -163,6 +177,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/PatchedOrganizationManagement'
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -181,6 +197,8 @@ paths:
         required: true
       tags:
       - admin
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -199,6 +217,8 @@ paths:
         required: true
       tags:
       - admin
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -211,6 +231,8 @@ paths:
       operationId: admin_support_accounts_list
       tags:
       - admin
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -236,12 +258,20 @@ paths:
             schema:
               $ref: '#/components/schemas/SupportAccountCreate'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '201':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SupportAccount'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportInvitationResponse'
           description: ''
   /api/admin/support-accounts/{id}/:
     get:
@@ -254,6 +284,8 @@ paths:
         required: true
       tags:
       - admin
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -282,6 +314,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/PatchedSupportAccountUpdate'
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -300,6 +334,8 @@ paths:
         required: true
       tags:
       - admin
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -318,12 +354,46 @@ paths:
         required: true
       tags:
       - admin
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SupportAccount'
+          description: ''
+  /api/admin/support-accounts/{id}/resend-invitation/:
+    post:
+      operationId: admin_support_accounts_resend_invitation_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - admin
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportInvitationResponse'
+          description: ''
+        '429':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportInvitationResponse'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportInvitationResponse'
           description: ''
   /api/admin/support-accounts/{id}/specializations/:
     get:
@@ -336,6 +406,8 @@ paths:
         required: true
       tags:
       - admin
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -367,6 +439,8 @@ paths:
             schema:
               $ref: '#/components/schemas/SupportSpecializationCreate'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '201':
           content:
@@ -390,6 +464,8 @@ paths:
         required: true
       tags:
       - admin
+      security:
+      - BearerAuth: []
       responses:
         '204':
           description: No response body
@@ -415,6 +491,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/MyApplication'
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -444,6 +522,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/MyApplication'
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -473,6 +553,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/MyApplication'
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -499,6 +581,8 @@ paths:
         description: pending, accepted, rejected, or withdrawn.
       tags:
       - applications
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -551,12 +635,28 @@ paths:
             schema:
               $ref: '#/components/schemas/Logout'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/DetailResponse'
+          description: ''
+  /api/auth/me/:
+    get:
+      operationId: auth_me_retrieve
+      tags:
+      - auth
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
           description: ''
   /api/auth/password-reset/:
     post:
@@ -670,6 +770,36 @@ paths:
           description: ''
         '429':
           description: Resend rate limit exceeded.
+  /api/auth/support-invitations/set-password/:
+    post:
+      operationId: auth_support_invitations_set_password_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SupportInvitationSetPassword'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SupportInvitationSetPassword'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SupportInvitationSetPassword'
+        required: true
+      security:
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DetailResponse'
+          description: ''
+        '400':
+          description: The invitation or password is invalid.
+        '429':
+          description: Password setup rate limit exceeded.
   /api/auth/token/refresh/:
     post:
       operationId: auth_token_refresh_create
@@ -722,6 +852,33 @@ paths:
           description: ''
         '400':
           description: Verification token is invalid or expired.
+  /api/bookmarks/:
+    get:
+      operationId: bookmarks_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: یک شماره صفحه‌ در مجموعه نتایج صفحه‌بندی شده.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: تعداد نتایج برای نمایش در هر صفحه.
+        schema:
+          type: integer
+      tags:
+      - bookmarks
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedBookmarkList'
+          description: ''
   /api/health/:
     get:
       operationId: health_retrieve
@@ -742,6 +899,7 @@ paths:
       tags:
       - interests
       security:
+      - BearerAuth: []
       - {}
       responses:
         '200':
@@ -758,6 +916,7 @@ paths:
       tags:
       - majors
       security:
+      - BearerAuth: []
       - {}
       responses:
         '200':
@@ -768,6 +927,79 @@ paths:
                 items:
                   $ref: '#/components/schemas/Major'
           description: ''
+  /api/notifications/:
+    get:
+      operationId: notifications_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: یک شماره صفحه‌ در مجموعه نتایج صفحه‌بندی شده.
+        schema:
+          type: integer
+      - name: page_size
+        required: false
+        in: query
+        description: تعداد نتایج برای نمایش در هر صفحه.
+        schema:
+          type: integer
+      tags:
+      - notifications
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNotificationList'
+          description: ''
+  /api/notifications/{id}/read/:
+    patch:
+      operationId: notifications_read_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - notifications
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/notifications/mark-all-read/:
+    patch:
+      operationId: notifications_mark_all_read_partial_update
+      tags:
+      - notifications
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/notifications/read-all/:
+    patch:
+      operationId: notifications_read_all_partial_update
+      tags:
+      - notifications
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: No response body
+  /api/notifications/unread-count/:
+    get:
+      operationId: notifications_unread_count_retrieve
+      tags:
+      - notifications
+      security:
+      - BearerAuth: []
+      responses:
+        '200':
+          description: No response body
   /api/opportunities/:
     get:
       operationId: opportunities_list
@@ -814,6 +1046,8 @@ paths:
         description: Comma-separated skill IDs.
       tags:
       - opportunities
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -837,6 +1071,8 @@ paths:
             schema:
               $ref: '#/components/schemas/OpportunityCreate'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '201':
           content:
@@ -855,6 +1091,8 @@ paths:
         required: true
       tags:
       - opportunities
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -883,6 +1121,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/PatchedOpportunityUpdate'
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -900,6 +1140,8 @@ paths:
         required: true
       tags:
       - opportunities
+      security:
+      - BearerAuth: []
       responses:
         '204':
           description: No response body
@@ -922,6 +1164,8 @@ paths:
           type: integer
       tags:
       - opportunities
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -951,6 +1195,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/ApplicationCreate'
+      security:
+      - BearerAuth: []
       responses:
         '201':
           content:
@@ -958,6 +1204,47 @@ paths:
               schema:
                 $ref: '#/components/schemas/MyApplication'
           description: ''
+  /api/opportunities/{id}/bookmark/:
+    post:
+      operationId: opportunities_bookmark_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - opportunities
+      security:
+      - BearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bookmark'
+          description: ''
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bookmark'
+          description: ''
+    delete:
+      operationId: opportunities_bookmark_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        required: true
+      tags:
+      - opportunities
+      security:
+      - BearerAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/opportunities/{id}/close/:
     post:
       operationId: opportunities_close_create
@@ -980,6 +1267,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/Opportunity'
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1009,6 +1298,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/Opportunity'
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1035,6 +1326,8 @@ paths:
         description: draft, published, or closed.
       tags:
       - opportunities
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1047,6 +1340,8 @@ paths:
       operationId: opportunities_recent_list
       tags:
       - opportunities
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1078,6 +1373,7 @@ paths:
       tags:
       - portfolio-item-types
       security:
+      - BearerAuth: []
       - {}
       responses:
         '200':
@@ -1093,6 +1389,8 @@ paths:
       operationId: profile_retrieve
       tags:
       - profile
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1115,6 +1413,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/PatchedProfile'
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1127,6 +1427,8 @@ paths:
       operationId: profile_interests_list
       tags:
       - profile
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1152,6 +1454,8 @@ paths:
             schema:
               $ref: '#/components/schemas/UserInterest'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1176,6 +1480,8 @@ paths:
         required: true
       tags:
       - profile
+      security:
+      - BearerAuth: []
       responses:
         '204':
           description: No response body
@@ -1184,6 +1490,8 @@ paths:
       operationId: profile_portfolio_list
       tags:
       - profile
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1209,6 +1517,8 @@ paths:
             schema:
               $ref: '#/components/schemas/PortfolioItem'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '201':
           content:
@@ -1227,6 +1537,8 @@ paths:
         required: true
       tags:
       - profile
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1255,6 +1567,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/PatchedPortfolioItem'
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1272,6 +1586,8 @@ paths:
         required: true
       tags:
       - profile
+      security:
+      - BearerAuth: []
       responses:
         '204':
           description: No response body
@@ -1280,6 +1596,8 @@ paths:
       operationId: profile_skills_list
       tags:
       - profile
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1305,6 +1623,8 @@ paths:
             schema:
               $ref: '#/components/schemas/UserSkill'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1329,6 +1649,8 @@ paths:
         required: true
       tags:
       - profile
+      security:
+      - BearerAuth: []
       responses:
         '204':
           description: No response body
@@ -1338,6 +1660,7 @@ paths:
       tags:
       - skills
       security:
+      - BearerAuth: []
       - {}
       responses:
         '200':
@@ -1366,6 +1689,8 @@ paths:
           type: integer
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1384,6 +1709,8 @@ paths:
         required: true
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1414,6 +1741,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ModerationReason'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1444,6 +1773,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ModerationReason'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1456,6 +1787,8 @@ paths:
       operationId: support_opportunities_moderation_history_list
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1483,6 +1816,8 @@ paths:
           type: integer
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1501,6 +1836,8 @@ paths:
         required: true
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1519,6 +1856,8 @@ paths:
         required: true
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1548,6 +1887,8 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/RegistrationRejection'
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1560,6 +1901,8 @@ paths:
       operationId: support_registrations_moderation_history_list
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1587,6 +1930,8 @@ paths:
           type: integer
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1605,6 +1950,8 @@ paths:
         required: true
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1635,6 +1982,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ModerationReason'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1665,6 +2014,8 @@ paths:
             schema:
               $ref: '#/components/schemas/SuspendUser'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1695,6 +2046,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ModerationReason'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1748,6 +2101,8 @@ paths:
         description: Ticket type ID.
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1771,6 +2126,8 @@ paths:
             schema:
               $ref: '#/components/schemas/SupportTicketCreate'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '201':
           content:
@@ -1789,6 +2146,8 @@ paths:
         required: true
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1819,6 +2178,8 @@ paths:
             schema:
               $ref: '#/components/schemas/SupportTicketAssignment'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1837,6 +2198,8 @@ paths:
         required: true
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1855,6 +2218,8 @@ paths:
         required: true
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1886,6 +2251,8 @@ paths:
             schema:
               $ref: '#/components/schemas/SupportTicketMessageCreate'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '201':
           content:
@@ -1904,6 +2271,8 @@ paths:
         required: true
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1922,6 +2291,8 @@ paths:
         required: true
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1934,6 +2305,8 @@ paths:
       operationId: support_tickets_types_list
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1961,6 +2334,8 @@ paths:
           type: integer
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -1979,6 +2354,8 @@ paths:
         required: true
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -2009,6 +2386,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ModerationReason'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -2039,6 +2418,8 @@ paths:
             schema:
               $ref: '#/components/schemas/SuspendUser'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -2069,6 +2450,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ModerationReason'
         required: true
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -2081,6 +2464,8 @@ paths:
       operationId: support_users_moderation_history_list
       tags:
       - support
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -2105,6 +2490,11 @@ paths:
           type: string
         description: Case-insensitive partial major match.
       - in: query
+        name: organization
+        schema:
+          type: integer
+        description: Organization ID; available to Global Admin only.
+      - in: query
         name: page
         schema:
           type: integer
@@ -2118,7 +2508,7 @@ paths:
         name: search
         schema:
           type: string
-        description: Case-insensitive name, university, major, or bio search.
+        description: Case-insensitive name, organization, major, or bio search.
       - in: query
         name: skill
         schema:
@@ -2130,17 +2520,14 @@ paths:
           type: integer
         description: Filter by calendar start year.
       - in: query
-        name: university
-        schema:
-          type: string
-        description: Case-insensitive partial university match.
-      - in: query
         name: year
         schema:
           type: integer
         description: Alias for start_year.
       tags:
       - users
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -2159,6 +2546,8 @@ paths:
         required: true
       tags:
       - users
+      security:
+      - BearerAuth: []
       responses:
         '200':
           content:
@@ -2255,6 +2644,20 @@ components:
     BlankEnum:
       enum:
       - ''
+    Bookmark:
+      type: object
+      properties:
+        opportunity:
+          allOf:
+          - $ref: '#/components/schemas/Opportunity'
+          readOnly: true
+        bookmarked_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - bookmarked_at
+      - opportunity
     CategoryEnum:
       enum:
       - project
@@ -2271,6 +2674,39 @@ components:
         * `work_experience` - Work Experience
         * `laboratory_activity` - Laboratory Activity
         * `other` - Other
+    CurrentUser:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        first_name:
+          type: string
+          readOnly: true
+          title: نام
+        last_name:
+          type: string
+          readOnly: true
+          title: نام خانوادگی
+        role:
+          allOf:
+          - $ref: '#/components/schemas/RoleEnum'
+          readOnly: true
+        organization:
+          allOf:
+          - $ref: '#/components/schemas/Organization'
+          readOnly: true
+      required:
+      - email
+      - first_name
+      - id
+      - last_name
+      - organization
+      - role
     CurrentUserApplication:
       type: object
       properties:
@@ -2523,6 +2959,44 @@ components:
       - opportunity_title
       - status
       - updated_at
+    Notification:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        message:
+          type: string
+          readOnly: true
+        event_type:
+          type: string
+          readOnly: true
+        action:
+          readOnly: true
+        is_read:
+          type: boolean
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        read_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - action
+      - created_at
+      - event_type
+      - id
+      - is_read
+      - message
+      - read_at
+      - title
     Opportunity:
       type: object
       properties:
@@ -2582,6 +3056,10 @@ components:
           format: date-time
           readOnly: true
           nullable: true
+        is_bookmarked:
+          type: boolean
+          readOnly: true
+          default: false
       required:
       - category
       - closed_at
@@ -2589,6 +3067,7 @@ components:
       - description
       - id
       - interests
+      - is_bookmarked
       - owner
       - published_at
       - skills
@@ -2741,6 +3220,10 @@ components:
           format: date-time
           readOnly: true
           nullable: true
+        is_bookmarked:
+          type: boolean
+          readOnly: true
+          default: false
         current_user_application:
           allOf:
           - $ref: '#/components/schemas/CurrentUserApplication'
@@ -2754,6 +3237,7 @@ components:
       - description
       - id
       - interests
+      - is_bookmarked
       - owner
       - published_at
       - skills
@@ -2926,6 +3410,29 @@ components:
       - name
       - slug
       - updated_at
+    PaginatedBookmarkList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Bookmark'
     PaginatedModeratedUserList:
       type: object
       required:
@@ -2972,6 +3479,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MyApplication'
+    PaginatedNotificationList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
     PaginatedOpportunityApplicantListList:
       type: object
       required:
@@ -3228,9 +3758,6 @@ components:
             maxLength: 200
           - type: string
             maxLength: 0
-        university:
-          type: string
-          maxLength: 255
         major:
           type: string
           nullable: true
@@ -3354,9 +3881,6 @@ components:
             maxLength: 200
           - type: string
             maxLength: 0
-        university:
-          type: string
-          maxLength: 255
         major:
           type: string
           nullable: true
@@ -3434,6 +3958,10 @@ components:
           type: string
           format: date-time
           title: تاریخ پیوستن
+        organization:
+          allOf:
+          - $ref: '#/components/schemas/Organization'
+          readOnly: true
         profile:
           allOf:
           - $ref: '#/components/schemas/PublicProfileFields'
@@ -3457,6 +3985,7 @@ components:
       required:
       - id
       - interests
+      - organization
       - portfolio
       - profile
       - skills
@@ -3482,9 +4011,6 @@ components:
             maxLength: 200
           - type: string
             maxLength: 0
-        university:
-          type: string
-          maxLength: 255
         major:
           type: string
           readOnly: true
@@ -3524,8 +4050,10 @@ components:
           maxLength: 150
         headline:
           type: string
-        university:
-          type: string
+        organization:
+          allOf:
+          - $ref: '#/components/schemas/Organization'
+          readOnly: true
         major:
           type: string
           nullable: true
@@ -3558,9 +4086,9 @@ components:
       - interests
       - is_currently_studying
       - major
+      - organization
       - skills
       - start_year
-      - university
     PublicSkill:
       type: object
       properties:
@@ -3814,6 +4342,30 @@ components:
         last_name:
           type: string
           maxLength: 150
+    SupportInvitationResponse:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    SupportInvitationSetPassword:
+      type: object
+      properties:
+        token:
+          type: string
+          writeOnly: true
+          maxLength: 128
+        password:
+          type: string
+          writeOnly: true
+        password_confirmation:
+          type: string
+          writeOnly: true
+      required:
+      - password
+      - password_confirmation
+      - token
     SupportSpecialization:
       type: object
       properties:
@@ -4250,3 +4802,8 @@ components:
       - code
       - detail
       - email
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

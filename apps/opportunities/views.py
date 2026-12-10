@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import F, Q
+from django.db.models import BooleanField, Exists, F, OuterRef, Prefetch, Q, Value
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -11,9 +11,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.applications.models import Application
+from apps.notifications.services import create_notification
 from apps.users.models import User
 from apps.users.permissions import (
     IsGlobalAdminOrOrganizationSupport,
+    IsMember,
 )
 from apps.users.organization_isolation import (
     filter_applications_for_recent,
@@ -21,16 +23,49 @@ from apps.users.organization_isolation import (
 )
 from apps.users.serializers import ModerationReasonSerializer
 from apps.users.pagination import PublicProfilePagination
-from .models import Opportunity, OpportunityModerationAction
+from .models import Bookmark, Opportunity, OpportunityModerationAction
 from .serializers import (
-    HomePageSerializer,
+    BookmarkSerializer,
     OpportunityCreateSerializer,
     OpportunityDetailSerializer,
+    HomePageSerializer,
     OpportunityFilterSerializer,
     OpportunityModerationHistorySerializer,
     OpportunitySerializer,
     OpportunityUpdateSerializer,
 )
+
+
+def annotate_bookmarked(queryset, user):
+    if getattr(user, "is_authenticated", False) and getattr(
+        user, "role", None
+    ) == User.Role.MEMBER:
+        return queryset.annotate(
+            is_bookmarked=Exists(
+                Bookmark.objects.filter(
+                    user_id=user.pk,
+                    opportunity_id=OuterRef("pk"),
+                )
+            )
+        )
+    return queryset.annotate(
+        is_bookmarked=Value(False, output_field=BooleanField())
+    )
+
+
+def visible_opportunities_for_member(queryset, user):
+    return queryset.filter(
+        Q(
+            moderation_status=Opportunity.ModerationStatus.NORMAL,
+            status=Opportunity.Status.PUBLISHED,
+        )
+        | Q(owner_id=user.pk)
+        | Q(
+            moderation_status=Opportunity.ModerationStatus.NORMAL,
+            status=Opportunity.Status.CLOSED,
+            applications__applicant_id=user.pk,
+        )
+    ).distinct()
 
 
 def parse_id_filter(value):
@@ -82,10 +117,10 @@ class OpportunityListCreateView(generics.ListCreateAPIView):
         return OpportunitySerializer
 
     def get_queryset(self):
-        queryset = filter_opportunities_for_user(
+        queryset = annotate_bookmarked(filter_opportunities_for_user(
             Opportunity.objects.all(),
             self.request.user,
-        ).filter(
+        ), self.request.user).filter(
             status=Opportunity.Status.PUBLISHED,
             moderation_status=Opportunity.ModerationStatus.NORMAL,
         )
@@ -169,10 +204,10 @@ class RecentOpportunityListView(generics.ListAPIView):
 
     def get_queryset(self):
         return (
-            filter_opportunities_for_user(
+            annotate_bookmarked(filter_opportunities_for_user(
                 Opportunity.objects.all(),
                 self.request.user,
-            ).filter(
+            ), self.request.user).filter(
                 status=Opportunity.Status.PUBLISHED,
                 moderation_status=Opportunity.ModerationStatus.NORMAL,
                 skills__isnull=False,
@@ -248,7 +283,7 @@ class OpportunityMineView(generics.ListAPIView):
                 )
             queryset = queryset.filter(status=status_value)
         return (
-            queryset.select_related("owner")
+            annotate_bookmarked(queryset, self.request.user).select_related("owner")
             .prefetch_related("skills", "interests")
             .order_by("-created_at")
         )
@@ -258,13 +293,13 @@ class OpportunityDetailView(generics.RetrieveUpdateDestroyAPIView):
     http_method_names = ["get", "patch", "delete", "head", "options"]
 
     def get_queryset(self):
-        return filter_opportunities_for_user(
+        return annotate_bookmarked(filter_opportunities_for_user(
             Opportunity.objects.select_related("owner").prefetch_related(
                 "skills",
                 "interests",
             ),
             self.request.user,
-        )
+        ), self.request.user)
 
     def get_permissions(self):
         if self.request.method == "GET":
@@ -363,6 +398,91 @@ class OpportunityDetailView(generics.RetrieveUpdateDestroyAPIView):
         return Response(response.data)
 
 
+class OpportunityBookmarkView(APIView):
+    permission_classes = [IsMember]
+
+    @extend_schema(
+        request=None,
+        responses={201: BookmarkSerializer, 200: BookmarkSerializer},
+    )
+    def post(self, request, pk):
+        opportunity = get_object_or_404(
+            visible_opportunities_for_member(
+                filter_opportunities_for_user(
+                    Opportunity.objects.all(),
+                    request.user,
+                ),
+                request.user,
+            ),
+            pk=pk,
+        )
+        bookmark, created = Bookmark.objects.get_or_create(
+            user=request.user,
+            opportunity=opportunity,
+        )
+        bookmark.opportunity = annotate_bookmarked(
+            Opportunity.objects.select_related("owner").prefetch_related(
+                "skills",
+                "interests",
+            ),
+            request.user,
+        ).get(pk=opportunity.pk)
+        response_status = (
+            status.HTTP_201_CREATED if created else status.HTTP_200_OK
+        )
+        return Response(
+            BookmarkSerializer(
+                bookmark,
+                context={"request": request},
+            ).data,
+            status=response_status,
+        )
+
+    @extend_schema(request=None, responses={204: None})
+    def delete(self, request, pk):
+        Bookmark.objects.filter(
+            user=request.user,
+            opportunity_id=pk,
+        ).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class BookmarkListView(generics.ListAPIView):
+    permission_classes = [IsMember]
+    serializer_class = BookmarkSerializer
+    pagination_class = PublicProfilePagination
+
+    def get_queryset(self):
+        user = self.request.user
+        visible_opportunities = visible_opportunities_for_member(
+            filter_opportunities_for_user(
+                Opportunity.objects.all(),
+                user,
+            ),
+            user,
+        )
+        opportunity_queryset = annotate_bookmarked(
+            Opportunity.objects.select_related("owner").prefetch_related(
+                "skills",
+                "interests",
+            ),
+            user,
+        )
+        return (
+            Bookmark.objects.filter(
+                user=user,
+                opportunity_id__in=visible_opportunities.values("pk"),
+            )
+            .prefetch_related(
+                Prefetch(
+                    "opportunity",
+                    queryset=opportunity_queryset,
+                )
+            )
+            .order_by("-created_at", "-pk")
+        )
+
+
 class OpportunityPublishView(APIView):
     permission_classes = [IsAuthenticated]
     serializer_class = OpportunitySerializer
@@ -449,10 +569,10 @@ class ModeratedOpportunityListView(generics.ListAPIView):
     pagination_class = PublicProfilePagination
 
     def get_queryset(self):
-        queryset = filter_opportunities_for_user(
+        queryset = annotate_bookmarked(filter_opportunities_for_user(
             Opportunity.objects.all(),
             self.request.user,
-        )
+        ), self.request.user)
         return queryset.select_related("owner").prefetch_related(
             "skills",
             "interests",
@@ -464,13 +584,13 @@ class ModeratedOpportunityDetailView(generics.RetrieveAPIView):
     permission_classes = [IsGlobalAdminOrOrganizationSupport]
 
     def get_queryset(self):
-        return filter_opportunities_for_user(
+        return annotate_bookmarked(filter_opportunities_for_user(
             Opportunity.objects.select_related("owner").prefetch_related(
                 "skills",
                 "interests",
             ),
             self.request.user,
-        )
+        ), self.request.user)
 
 
 class OpportunityModerationActionView(APIView):
@@ -550,6 +670,32 @@ class OpportunityModerationActionView(APIView):
                 action=self.action,
                 reason=reason,
             )
+            if self.action == OpportunityModerationAction.Action.SUSPEND:
+                create_notification(
+                    recipient=opportunity.owner,
+                    title="فرصت شما تعلیق شد",
+                    message=f'فرصت "{opportunity.title}" تعلیق شده است.',
+                    event_type="opportunity_suspended",
+                    action={
+                        "type": "navigate",
+                        "target_type": "opportunity",
+                        "target_id": opportunity.pk,
+                    },
+                    dedupe_key=f"opportunity-suspended:{opportunity.pk}:{audit.pk}",
+                )
+            else:
+                create_notification(
+                    recipient=opportunity.owner,
+                    title="فرصت شما بازیابی شد",
+                    message=f'فرصت "{opportunity.title}" دوباره قابل مشاهده است.',
+                    event_type="opportunity_restored",
+                    action={
+                        "type": "navigate",
+                        "target_type": "opportunity",
+                        "target_id": opportunity.pk,
+                    },
+                    dedupe_key=f"opportunity-restored:{opportunity.pk}:{audit.pk}",
+                )
 
         return Response(
             OpportunitySerializer(

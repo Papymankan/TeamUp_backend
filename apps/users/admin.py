@@ -112,9 +112,10 @@ class UserAdmin(GlobalAdminOnlyAdminMixin, DjangoUserAdmin):
 
 @admin.register(Profile)
 class ProfileAdmin(GlobalAdminOnlyAdminMixin, admin.ModelAdmin):
+    list_select_related = ("user", "user__organization")
     list_display = (
         "user",
-        "university",
+        "organization_name",
         "major",
         "legacy_major",
         "start_year",
@@ -123,7 +124,16 @@ class ProfileAdmin(GlobalAdminOnlyAdminMixin, admin.ModelAdmin):
         "weekly_available_hours",
     )
     list_filter = ("start_year", "graduation_year", "is_currently_studying")
-    search_fields = ("user__email", "university", "major__name", "legacy_major")
+    search_fields = (
+        "user__email",
+        "user__organization__name",
+        "major__name",
+        "legacy_major",
+    )
+
+    @admin.display(description="Organization", ordering="user__organization__name")
+    def organization_name(self, profile):
+        return profile.user.organization.name if profile.user.organization_id else ""
 
 
 @admin.register(Skill)
