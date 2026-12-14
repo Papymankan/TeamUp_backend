@@ -19,6 +19,7 @@ from .email_utils import (
     STAFF_REPLIED,
     TICKET_CREATED,
     TICKET_RESOLVED,
+    eligible_support_users,
     send_ticket_notification,
 )
 from .models import (
@@ -98,6 +99,26 @@ def _record_ticket_event(ticket, actor, event_type, description):
         event_type=event_type,
         description=description,
     )
+
+
+def _notify_eligible_support_users(ticket):
+    recipients = eligible_support_users(
+        ticket.organization_id,
+        ticket.ticket_type_id,
+    ).distinct()
+    for recipient in recipients:
+        create_notification(
+            recipient=recipient,
+            title="درخواست پشتیبانی جدید نیاز به بررسی دارد",
+            message=f'درخواست "{ticket.subject}" نیازمند بررسی است.',
+            event_type="ticket_created",
+            action={
+                "type": "navigate",
+                "target_type": "ticket",
+                "target_id": ticket.pk,
+            },
+            dedupe_key=f"ticket-created:{ticket.pk}:{recipient.pk}",
+        )
 
 
 def _ticket_detail_response(ticket, request, response_status=status.HTTP_200_OK):
@@ -207,6 +228,7 @@ class SupportTicketListCreateView(generics.ListAPIView):
                 SupportTicketEvent.EventType.CREATED,
                 "درخواست پشتیبانی ایجاد شد.",
             )
+            _notify_eligible_support_users(ticket)
             transaction.on_commit(
                 lambda ticket_id=ticket.pk: send_ticket_notification(
                     ticket_id,
@@ -299,14 +321,15 @@ class SupportTicketMessageView(APIView):
                     "updated_at",
                 ]
             )
-            if (
-                request.user.role == User.Role.MEMBER
-                and ticket.assigned_to_id
-                and ticket.assigned_to.role == User.Role.ORGANIZATION_SUPPORT
-                and ticket.assigned_to.organization_id == ticket.organization_id
-            ):
+            eligible_assignee = None
+            if request.user.role == User.Role.MEMBER and ticket.assigned_to_id:
+                eligible_assignee = eligible_support_users(
+                    ticket.organization_id,
+                    ticket.ticket_type_id,
+                ).filter(pk=ticket.assigned_to_id).first()
+            if eligible_assignee is not None:
                 create_notification(
-                    recipient=ticket.assigned_to,
+                    recipient=eligible_assignee,
                     title="پاسخ جدید از عضو",
                     message=f'عضو به درخواست "{ticket.subject}" پاسخ داد.',
                     event_type="ticket_member_reply",

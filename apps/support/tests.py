@@ -1,5 +1,6 @@
 from datetime import timedelta
 from smtplib import SMTPException
+from unittest import skipUnless
 from unittest.mock import patch
 
 from django.core import mail
@@ -160,6 +161,18 @@ class SupportTicketApiTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, [self.support_1.email])
         self.assertNotIn(self.support_2.email, mail.outbox[0].to)
+        notification = Notification.objects.get(
+            recipient=self.support_1,
+            event_type="ticket_created",
+        )
+        self.assertEqual(
+            notification.action,
+            {
+                "type": "navigate",
+                "target_type": "ticket",
+                "target_id": ticket.pk,
+            },
+        )
 
     def test_creation_rejects_privileged_fields_and_invalid_content(self):
         self._authenticate(self.member_1)
@@ -953,6 +966,38 @@ class SupportTicketApiTests(TestCase):
             ).exists()
         )
 
+    def test_member_reply_skips_ineligible_assignee_but_keeps_email_fallback(self):
+        self.ticket_1.assigned_to = self.support_1_other
+        self.ticket_1.save(update_fields=["assigned_to", "updated_at"])
+        User.objects.filter(pk=self.support_1_other.pk).update(
+            moderation_status=User.ModerationStatus.SUSPENDED,
+            suspended_until=timezone.now() + timedelta(hours=1),
+            is_active=False,
+        )
+        self._authenticate(self.member_1)
+
+        with override_settings(
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+        ):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post(
+                    f"{TICKETS_URL}{self.ticket_1.pk}/messages/",
+                    {"message": "Follow-up for the ticket."},
+                    format="json",
+                )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(mail.outbox[0].to, [self.support_1.email])
+        self.assertFalse(
+            Notification.objects.filter(
+                recipient=self.support_1_other,
+                event_type="ticket_member_reply",
+            ).exists()
+        )
+        self.assertFalse(
+            Notification.objects.filter(event_type="ticket_member_reply").exists()
+        )
+
     def test_member_reply_notification_failure_does_not_rollback_reply(self):
         self.ticket_1.assigned_to = self.support_1
         self.ticket_1.save(update_fields=["assigned_to", "updated_at"])
@@ -997,6 +1042,293 @@ class SupportTicketApiTests(TestCase):
         self.assertEqual(mail.outbox[0].to, [self.support_1_other.email])
         self.assertNotIn(self.support_1.email, mail.outbox[0].to)
         self.assertNotIn(self.support_2.email, mail.outbox[0].to)
+
+    def test_ticket_creation_notifies_only_eligible_specialists_and_deduplicates(self):
+        support_users = []
+        account_states = (
+            ("inactive", {"is_active": False}),
+            ("unverified", {"email_verified": False, "is_active": False}),
+            ("unapproved", {
+                "approval_status": User.ApprovalStatus.PENDING,
+                "is_active": False,
+            }),
+            ("suspended", {
+                "moderation_status": User.ModerationStatus.SUSPENDED,
+                "suspended_until": timezone.now() + timedelta(hours=1),
+                "is_active": False,
+            }),
+        )
+        for label, fields in account_states:
+            support_user = self._user(
+                f"ticket-created-{label}@example.com",
+                role=User.Role.ORGANIZATION_SUPPORT,
+                organization=self.organization_1,
+            )
+            User.objects.filter(pk=support_user.pk).update(**fields)
+            SupportSpecialization.objects.create(
+                support_user=support_user,
+                ticket_type=self.general_type_1,
+            )
+            support_users.append(support_user)
+
+        unspecialized = self._user(
+            "ticket-created-unspecialized@example.com",
+            role=User.Role.ORGANIZATION_SUPPORT,
+            organization=self.organization_1,
+        )
+        self._authenticate(self.member_1)
+
+        with override_settings(
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"
+        ):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post(
+                    TICKETS_URL,
+                    {
+                        "subject": "Specialist routing",
+                        "ticket_type": self.general_type_1.pk,
+                        "description": "Notify only eligible specialists.",
+                    },
+                    format="json",
+                )
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        ticket = SupportTicket.objects.get(pk=response.data["id"])
+        self.assertIsNone(ticket.assigned_to_id)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(
+            set(mail.outbox[0].to),
+            {self.support_1.email, self.support_1_other.email},
+        )
+        notifications = Notification.objects.filter(
+            event_type="ticket_created",
+            action__target_id=ticket.pk,
+        )
+        self.assertEqual(
+            set(notifications.values_list("recipient_id", flat=True)),
+            {self.support_1.pk, self.support_1_other.pk},
+        )
+        self.assertEqual(
+            notifications.values_list("dedupe_key", flat=True).distinct().count(),
+            2,
+        )
+        self.assertFalse(
+            notifications.filter(recipient=self.member_1).exists()
+        )
+        self.assertFalse(
+            notifications.filter(recipient=self.support_2).exists()
+        )
+        self.assertFalse(notifications.filter(recipient=unspecialized).exists())
+        self.assertFalse(
+            notifications.filter(
+                recipient_id__in=[user.pk for user in support_users]
+            ).exists()
+        )
+
+        for recipient in (self.support_1, self.support_1_other):
+            create_notification(
+                recipient=recipient,
+                title="Duplicate attempt",
+                message="This should not create another record.",
+                event_type="ticket_created",
+                action={
+                    "type": "navigate",
+                    "target_type": "ticket",
+                    "target_id": ticket.pk,
+                },
+                dedupe_key=f"ticket-created:{ticket.pk}:{recipient.pk}",
+            )
+        self.assertEqual(notifications.count(), 2)
+
+    def test_ticket_creation_notification_failure_does_not_rollback_ticket(self):
+        self._authenticate(self.member_1)
+        with patch(
+            "apps.notifications.models.Notification.objects.get_or_create",
+            side_effect=DatabaseError("notification storage unavailable"),
+        ):
+            with self.assertLogs("apps.notifications.services", level="ERROR"):
+                response = self.client.post(
+                    TICKETS_URL,
+                    {
+                        "subject": "Persist despite notification error",
+                        "ticket_type": self.general_type_1.pk,
+                        "description": "Ticket creation must commit.",
+                    },
+                    format="json",
+                )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(
+            SupportTicket.objects.filter(pk=response.data["id"]).exists()
+        )
+
+
+@skipUnless(
+    connection.vendor == "postgresql",
+    "PostgreSQL locking regression tests require PostgreSQL.",
+)
+class PostgreSQLSupportTicketLockingTests(TestCase):
+    def setUp(self):
+        self.organization = Organization.objects.create(
+            name="PostgreSQL Support Org",
+            slug="postgres-support-org",
+        )
+        self.other_organization = Organization.objects.create(
+            name="PostgreSQL Other Org",
+            slug="postgres-other-org",
+        )
+        self.ticket_type = TicketType.objects.create(
+            organization=self.organization,
+            name="General",
+            slug="general",
+        )
+        self.other_ticket_type = TicketType.objects.create(
+            organization=self.organization,
+            name="Account",
+            slug="account",
+        )
+        self.other_org_ticket_type = TicketType.objects.create(
+            organization=self.other_organization,
+            name="General",
+            slug="general",
+        )
+        self.member = User.objects.create_user(
+            email="postgres-ticket-member@example.com",
+            password=VALID_PASSWORD,
+            organization=self.organization,
+            role=User.Role.MEMBER,
+        )
+        self.other_member = User.objects.create_user(
+            email="postgres-other-member@example.com",
+            password=VALID_PASSWORD,
+            organization=self.organization,
+            role=User.Role.MEMBER,
+        )
+        self.support = User.objects.create_user(
+            email="postgres-ticket-support@example.com",
+            password=VALID_PASSWORD,
+            organization=self.organization,
+            role=User.Role.ORGANIZATION_SUPPORT,
+        )
+        self.other_support = User.objects.create_user(
+            email="postgres-other-support@example.com",
+            password=VALID_PASSWORD,
+            organization=self.other_organization,
+            role=User.Role.ORGANIZATION_SUPPORT,
+        )
+        self.global_admin = User.objects.create_superuser(
+            email="postgres-ticket-admin@example.com",
+            password=VALID_PASSWORD,
+        )
+        SupportSpecialization.objects.create(
+            support_user=self.support,
+            ticket_type=self.ticket_type,
+        )
+        SupportSpecialization.objects.create(
+            support_user=self.other_support,
+            ticket_type=self.other_org_ticket_type,
+        )
+        self.client = APIClient()
+
+    def _ticket(self, creator, ticket_type, subject, **fields):
+        return SupportTicket.objects.create(
+            organization=ticket_type.organization,
+            ticket_type=ticket_type,
+            created_by=creator,
+            subject=subject,
+            description="PostgreSQL row-lock regression ticket.",
+            **fields,
+        )
+
+    def _post_as_support(self, path, data=None):
+        self.client.force_authenticate(user=self.support)
+        return self.client.post(path, data or {}, format="json")
+
+    def test_support_message_creation_uses_postgresql_compatible_lock(self):
+        ticket = self._ticket(self.member, self.ticket_type, "Support message")
+        response = self._post_as_support(
+            f"{TICKETS_URL}{ticket.pk}/messages/",
+            {"message": "Support response."},
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_support_assignment_uses_postgresql_compatible_lock(self):
+        ticket = self._ticket(self.member, self.ticket_type, "Support assignment")
+        response = self._post_as_support(
+            f"{TICKETS_URL}{ticket.pk}/assign/",
+            {"assigned_to": self.support.pk},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_support_resolution_uses_postgresql_compatible_lock(self):
+        ticket = self._ticket(self.member, self.ticket_type, "Support resolution")
+        response = self._post_as_support(
+            f"{TICKETS_URL}{ticket.pk}/resolve/"
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_support_closure_uses_postgresql_compatible_lock(self):
+        ticket = self._ticket(self.member, self.ticket_type, "Support closure")
+        response = self._post_as_support(f"{TICKETS_URL}{ticket.pk}/close/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_support_reopening_uses_postgresql_compatible_lock(self):
+        ticket = self._ticket(
+            self.member,
+            self.ticket_type,
+            "Support reopening",
+            status=SupportTicket.Status.CLOSED,
+            closed_at=timezone.now(),
+        )
+        response = self._post_as_support(f"{TICKETS_URL}{ticket.pk}/reopen/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
+    def test_postgresql_ticket_scopes_and_global_admin_access_are_preserved(self):
+        own_ticket = self._ticket(
+            self.member,
+            self.ticket_type,
+            "Member-owned",
+        )
+        other_member_ticket = self._ticket(
+            self.other_member,
+            self.ticket_type,
+            "Other member",
+        )
+        other_type_ticket = self._ticket(
+            self.member,
+            self.other_ticket_type,
+            "Other specialization",
+        )
+        other_org_ticket = self._ticket(
+            self.other_member,
+            self.other_org_ticket_type,
+            "Other organization",
+        )
+
+        self.client.force_authenticate(user=self.member)
+        self.assertEqual(
+            self.client.get(f"{TICKETS_URL}{other_member_ticket.pk}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+        self.client.force_authenticate(user=self.support)
+        self.assertEqual(
+            self.client.get(f"{TICKETS_URL}{other_org_ticket.pk}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.get(f"{TICKETS_URL}{other_type_ticket.pk}/").status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+        self.assertEqual(
+            self.client.get(f"{TICKETS_URL}{own_ticket.pk}/").status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.client.force_authenticate(user=self.global_admin)
+        self.assertEqual(
+            self.client.get(f"{TICKETS_URL}{other_org_ticket.pk}/").status_code,
+            status.HTTP_200_OK,
+        )
 
 
 class TicketTypeMigrationTests(TransactionTestCase):

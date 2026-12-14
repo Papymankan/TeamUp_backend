@@ -18,7 +18,7 @@ MEMBER_REPLIED = "member_replied"
 TICKET_RESOLVED = "resolved"
 
 
-def _eligible_support_users(organization_id, ticket_type_id):
+def eligible_support_users(organization_id, ticket_type_id):
     return User.objects.filter(
         role=User.Role.ORGANIZATION_SUPPORT,
         organization_id=organization_id,
@@ -79,7 +79,7 @@ def send_ticket_notification(ticket_id, notification_type, message_id=None):
 
     if notification_type == TICKET_CREATED:
         recipients = list(
-            _eligible_support_users(
+            eligible_support_users(
                 ticket.organization_id,
                 ticket.ticket_type_id,
             ).distinct()
@@ -91,14 +91,14 @@ def send_ticket_notification(ticket_id, notification_type, message_id=None):
         recipients = []
         if ticket.assigned_to_id:
             recipients = list(
-                _eligible_support_users(
+                eligible_support_users(
                     ticket.organization_id,
                     ticket.ticket_type_id,
                 ).filter(pk=ticket.assigned_to_id)
             )
         if not recipients:
             recipients = list(
-                _eligible_support_users(
+                eligible_support_users(
                     ticket.organization_id,
                     ticket.ticket_type_id,
                 ).distinct()

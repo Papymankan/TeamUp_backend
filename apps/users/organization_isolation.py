@@ -1,6 +1,15 @@
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 from apps.users.models import User
+
+
+def _support_ticket_specialization_for_user(user):
+    from apps.support.models import SupportSpecialization
+
+    return SupportSpecialization.objects.filter(
+        support_user_id=user.pk,
+        ticket_type_id=OuterRef("ticket_type_id"),
+    )
 
 
 def get_organization_id(user):
@@ -79,8 +88,8 @@ def filter_support_tickets_for_user(queryset, user):
     scoped_queryset = queryset.filter(organization_id=organization_id)
     if role == User.Role.ORGANIZATION_SUPPORT:
         return scoped_queryset.filter(
-            ticket_type__support_specializations__support_user_id=user.pk
-        ).distinct()
+            Exists(_support_ticket_specialization_for_user(user))
+        )
     if role == User.Role.MEMBER:
         return scoped_queryset.filter(created_by_id=user.pk)
     return queryset.none()
