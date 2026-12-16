@@ -12,6 +12,7 @@ from .models import SupportTicket, SupportTicketMessage
 
 logger = logging.getLogger(__name__)
 
+
 TICKET_CREATED = "created"
 STAFF_REPLIED = "staff_replied"
 MEMBER_REPLIED = "member_replied"
