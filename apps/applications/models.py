@@ -1,9 +1,10 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from apps.recommendations.atomic import TrackedSaveMixin
 
 
-class Application(models.Model):
+class Application(TrackedSaveMixin, models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         ACCEPTED = "accepted", "Accepted"

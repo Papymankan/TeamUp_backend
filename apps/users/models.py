@@ -4,9 +4,10 @@ from django.contrib.auth.base_user import BaseUserManager
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
-from django.db import models
+from django.db import models, transaction
 from django.db.models import BooleanField, Case, Exists, F, OuterRef, Q, Value, When
 from django.db.models.functions import Lower
+from apps.recommendations.atomic import TrackedSaveMixin
 
 
 def normalize_name(value):
@@ -16,7 +17,7 @@ def normalize_name(value):
 DEFAULT_ORGANIZATION_SLUG = "organization-1"
 
 
-class Organization(models.Model):
+class Organization(TrackedSaveMixin, models.Model):
     name = models.CharField(max_length=255, db_index=True)
     slug = models.SlugField(max_length=255, unique=True)
     is_active = models.BooleanField(default=True, db_index=True)
@@ -116,7 +117,7 @@ class UserManager(BaseUserManager):
         return self._create_user(email, password, **extra_fields)
 
 
-class User(AbstractUser):
+class User(TrackedSaveMixin, AbstractUser):
     class Role(models.TextChoices):
         GLOBAL_ADMIN = "global_admin", "Global Admin"
         ORGANIZATION_SUPPORT = "organization_support", "Organization Support"
@@ -331,19 +332,35 @@ class User(AbstractUser):
                     | Q(support_account_enabled=True)
                 )
             )
-            changed = type(self)._default_manager.filter(
-                pk=self.pk,
-                moderation_status=self.ModerationStatus.SUSPENDED,
-                suspended_until__lte=now,
-            ).update(
-                moderation_status=self.ModerationStatus.ACTIVE,
-                suspended_until=None,
-                is_active=Case(
-                    When(can_reactivate, then=Value(True)),
-                    default=Value(False),
-                    output_field=BooleanField(),
-                ),
-            )
+            using = self._state.db or "default"
+            with transaction.atomic(using=using):
+                changed = type(self)._default_manager.using(using).filter(
+                    pk=self.pk,
+                    moderation_status=self.ModerationStatus.SUSPENDED,
+                    suspended_until__lte=now,
+                ).update(
+                    moderation_status=self.ModerationStatus.ACTIVE,
+                    suspended_until=None,
+                    is_active=Case(
+                        When(can_reactivate, then=Value(True)),
+                        default=Value(False),
+                        output_field=BooleanField(),
+                    ),
+                )
+                if changed:
+                    from apps.recommendations.services.change_tracking import (
+                        mark_organization_recommendations_dirty,
+                        mark_user_dirty,
+                    )
+
+                    mark_user_dirty(self.pk, using=using)
+                    organization_id = (
+                        type(self)._default_manager.using(using)
+                        .filter(pk=self.pk)
+                        .values_list("organization_id", flat=True)
+                        .first()
+                    )
+                    mark_organization_recommendations_dirty(organization_id, using)
             self.refresh_from_db(
                 fields=[
                     "moderation_status",
@@ -506,7 +523,7 @@ class UserModerationAction(models.Model):
         ordering = ["-created_at"]
 
 
-class Major(models.Model):
+class Major(TrackedSaveMixin, models.Model):
     name = models.CharField(max_length=255)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -527,7 +544,7 @@ class Major(models.Model):
         return self.name
 
 
-class Profile(models.Model):
+class Profile(TrackedSaveMixin, models.Model):
     user = models.OneToOneField(
         User,
         on_delete=models.CASCADE,
@@ -605,7 +622,7 @@ class Profile(models.Model):
         return f"{self.user.email}'s profile"
 
 
-class Skill(models.Model):
+class Skill(TrackedSaveMixin, models.Model):
     name = models.CharField(max_length=100)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -626,7 +643,7 @@ class Skill(models.Model):
         return self.name
 
 
-class Interest(models.Model):
+class Interest(TrackedSaveMixin, models.Model):
     name = models.CharField(max_length=100)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -647,7 +664,7 @@ class Interest(models.Model):
         return self.name
 
 
-class UserSkill(models.Model):
+class UserSkill(TrackedSaveMixin, models.Model):
     class Proficiency(models.TextChoices):
         BEGINNER = "beginner", "Beginner"
         INTERMEDIATE = "intermediate", "Intermediate"
@@ -683,7 +700,7 @@ class UserSkill(models.Model):
         return f"{self.user.email} - {self.skill.name}"
 
 
-class UserInterest(models.Model):
+class UserInterest(TrackedSaveMixin, models.Model):
     user = models.ForeignKey(
         User,
         on_delete=models.CASCADE,
@@ -708,7 +725,7 @@ class UserInterest(models.Model):
         return f"{self.user.email} - {self.interest.name}"
 
 
-class PortfolioItem(models.Model):
+class PortfolioItem(TrackedSaveMixin, models.Model):
     class ItemType(models.TextChoices):
         PROJECT = "project", "Project"
         ARTICLE = "article", "Article"

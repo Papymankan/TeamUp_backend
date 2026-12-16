@@ -6,9 +6,10 @@ from django.db import models
 from django.db.models import Q
 
 from apps.users.models import PortfolioItem
+from apps.recommendations.atomic import TrackedSaveMixin
 
 
-class Opportunity(models.Model):
+class Opportunity(TrackedSaveMixin, models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
         PUBLISHED = "published", "Published"

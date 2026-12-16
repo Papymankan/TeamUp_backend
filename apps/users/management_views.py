@@ -160,6 +160,11 @@ class OrganizationActivationView(APIView):
                 )
                 action = OrganizationManagementAction.Action.ACTIVATED
 
+            from apps.recommendations.services.change_tracking import mark_user_dirty
+
+            for user_id in users.values_list("pk", flat=True).iterator():
+                mark_user_dirty(user_id, using=organization._state.db)
+
             OrganizationManagementAction.objects.create(
                 actor=request.user,
                 organization=organization,
