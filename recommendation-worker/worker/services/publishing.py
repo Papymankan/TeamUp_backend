@@ -6,6 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.recommendations.models import OrganizationRecommendationState, Recommendation, RecommendationGeneration
+from apps.users.models import Organization
 
 
 class PublicationError(Exception):
@@ -43,6 +44,13 @@ def validate_generation(generation, expected_count, using="default"):
 
 def activate_generation(organization_id, generation_id, captured_revision, expected_count, using="default"):
     with transaction.atomic(using=using):
+        organization = (
+            Organization.objects.using(using)
+            .select_for_update()
+            .get(pk=organization_id)
+        )
+        if not organization.is_active:
+            raise PublicationError("Organization is inactive")
         state = OrganizationRecommendationState.objects.using(using).select_for_update().get(organization_id=organization_id)
         generation = RecommendationGeneration.objects.using(using).select_for_update().get(pk=generation_id)
         if generation.organization_id != organization_id or generation.status != RecommendationGeneration.Status.BUILDING:

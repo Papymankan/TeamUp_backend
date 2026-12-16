@@ -14,6 +14,7 @@ from .views import (
     OpportunityRestoreView,
 )
 from apps.applications.views import ApplyToOpportunityView, OpportunityApplicantListView
+from apps.recommendations.views import RecommendedUsersForOpportunityView
 
 
 urlpatterns = [
@@ -34,6 +35,11 @@ urlpatterns = [
         "<int:pk>/applications/",
         OpportunityApplicantListView.as_view(),
         name="opportunity-applications",
+    ),
+    path(
+        "<int:pk>/recommended-users/",
+        RecommendedUsersForOpportunityView.as_view(),
+        name="opportunity-recommended-users",
     ),
     path("<int:pk>/", OpportunityDetailView.as_view(), name="opportunity-detail"),
     path("<int:pk>/publish/", OpportunityPublishView.as_view(), name="opportunity-publish"),

@@ -197,12 +197,21 @@ class ChangeTrackingTests(TestCase):
         client = APIClient()
         client.force_authenticate(admin)
         before = self.user_state().source_revision
+        before_organization_revision = self.org_revision()
         response = client.post(f"/api/admin/organizations/{self.organization.pk}/deactivate/")
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.org_revision(), before_organization_revision + 1)
         self.assertGreater(self.user_state().source_revision, before)
         self.assertFalse(self.user_state().embedding_needs_regeneration)
         self.user.refresh_from_db()
         self.assertFalse(self.user.is_active)
+
+        response = client.post(f"/api/admin/organizations/{self.organization.pk}/activate/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.org_revision(), before_organization_revision + 2)
+        self.assertGreater(self.user_state().source_revision, before)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
 
     def test_suspension_expiry_bulk_update_tracks_user(self):
         self.user.moderation_status = User.ModerationStatus.SUSPENDED

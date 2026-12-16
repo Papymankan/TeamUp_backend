@@ -49,6 +49,31 @@ class GenerationTests(TestCase):
         self.assertEqual((result.status, result.recommendation_count), ("active", 0))
         self.assertEqual(self.state().active_generation_id, result.generation_id)
 
+    def test_inactive_organization_cannot_start_generation(self):
+        organization = Organization.objects.create(
+            name="Inactive generation",
+            slug="inactive-generation",
+            is_active=False,
+        )
+
+        with self.assertRaisesRegex(GenerationError, "inactive"):
+            generate_recommendations(
+                organization.pk,
+                model_name=MODEL,
+                model_version=VERSION,
+            )
+
+        self.assertFalse(
+            RecommendationGeneration.objects.filter(
+                organization=organization
+            ).exists()
+        )
+        self.assertFalse(
+            OrganizationRecommendationState.objects.filter(
+                organization=organization
+            ).exists()
+        )
+
     def test_nullable_rank_is_preserved(self):
         result = CalculationResult([RankedRecommendation(self.user.pk, self.opportunity.pk, .5, 1, None)], 1, 1, {})
         with patch("worker.services.generation.calculate_organization_recommendations", return_value=result):
@@ -107,6 +132,35 @@ class GenerationTests(TestCase):
                 self.generate(force=True)
         self.assertEqual((self.state().active_generation_id, self.state().processed_revision), (first.generation_id, old_processed))
         self.assertGreater(self.state().recommendation_revision, old_processed)
+
+    def test_deactivation_during_calculation_preserves_previous_active_generation(self):
+        first = self.generate()
+
+        def deactivate_organization(*args, **kwargs):
+            organization = Organization.objects.get(pk=self.organization.pk)
+            organization.is_active = False
+            organization.save(update_fields=("is_active", "updated_at"))
+            return CalculationResult([], 0, 0, {})
+
+        with patch(
+            "worker.services.generation.calculate_organization_recommendations",
+            side_effect=deactivate_organization,
+        ):
+            with self.assertRaisesRegex(GenerationError, "inactive"):
+                self.generate(force=True)
+
+        self.assertEqual(self.state().active_generation_id, first.generation_id)
+        self.assertEqual(
+            RecommendationGeneration.objects.get(pk=first.generation_id).status,
+            RecommendationGeneration.Status.ACTIVE,
+        )
+        self.assertEqual(
+            RecommendationGeneration.objects.filter(
+                organization=self.organization,
+                status=RecommendationGeneration.Status.FAILED,
+            ).count(),
+            1,
+        )
 
     def test_bootstrap_missing_state_and_embedding_is_idempotent(self):
         UserRecommendationState.objects.filter(user=self.user).delete()
@@ -194,6 +248,67 @@ class GenerationConcurrencyTests(TransactionTestCase):
         self.assertIsNone(state.active_generation_id)
         self.assertGreater(state.recommendation_revision, state.processed_revision)
         self.assertEqual(RecommendationGeneration.objects.filter(organization=organization, status="active").count(), 0)
+
+    def test_organization_deactivation_during_calculation_prevents_publication(self):
+        organization = Organization.objects.create(
+            name="Deactivate during build",
+            slug="deactivate-during-build",
+        )
+        first = generate_recommendations(
+            organization.pk,
+            model_name=MODEL,
+            model_version=VERSION,
+        )
+        entered, release = Event(), Event()
+
+        def paused_calculation(*args, **kwargs):
+            entered.set()
+            if not release.wait(15):
+                raise RuntimeError("timeout")
+            return CalculationResult([], 0, 0, {})
+
+        def worker():
+            close_old_connections()
+            try:
+                return generate_recommendations(
+                    organization.pk,
+                    model_name=MODEL,
+                    model_version=VERSION,
+                    force=True,
+                )
+            finally:
+                close_old_connections()
+
+        with patch(
+            "worker.services.generation.calculate_organization_recommendations",
+            side_effect=paused_calculation,
+        ):
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                future = executor.submit(worker)
+                try:
+                    self.assertTrue(entered.wait(15))
+                    organization.is_active = False
+                    organization.save(update_fields=("is_active", "updated_at"))
+                finally:
+                    release.set()
+                with self.assertRaisesRegex(GenerationError, "inactive"):
+                    future.result(timeout=15)
+
+        state = OrganizationRecommendationState.objects.get(
+            organization=organization
+        )
+        self.assertEqual(state.active_generation_id, first.generation_id)
+        self.assertEqual(
+            RecommendationGeneration.objects.get(pk=first.generation_id).status,
+            RecommendationGeneration.Status.ACTIVE,
+        )
+        self.assertEqual(
+            RecommendationGeneration.objects.filter(
+                organization=organization,
+                status=RecommendationGeneration.Status.ACTIVE,
+            ).count(),
+            1,
+        )
 
     def test_recovered_old_worker_cannot_overwrite_new_build(self):
         organization = Organization.objects.create(name="Recovered generation", slug="recovered-generation")

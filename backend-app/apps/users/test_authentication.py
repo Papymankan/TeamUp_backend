@@ -245,6 +245,119 @@ class LoginTests(TestCase):
         self.assertNotIn("refresh", response.data)
 
 
+class OrganizationAuthenticationTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.organization = Organization.objects.create(
+            name="Authentication organization",
+            slug="authentication-organization",
+        )
+
+    def make_user(self, email, role=User.Role.MEMBER):
+        return User.objects.create_user(
+            email=email,
+            password=VALID_PASSWORD,
+            role=role,
+            organization=self.organization,
+            email_verified=True,
+            approval_status=User.ApprovalStatus.APPROVED,
+        )
+
+    def test_member_in_active_organization_can_authenticate(self):
+        user = self.make_user("active-member@example.com")
+
+        response = self.client.post(
+            LOGIN_URL,
+            {"email": user.email, "password": VALID_PASSWORD},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("access", response.data)
+        self.assertIn("refresh", response.data)
+
+    def test_member_in_inactive_organization_cannot_login_refresh_or_use_access_token(self):
+        user = self.make_user("inactive-member@example.com")
+        login = self.client.post(
+            LOGIN_URL,
+            {"email": user.email, "password": VALID_PASSWORD},
+            format="json",
+        )
+        self.assertEqual(login.status_code, 200)
+
+        self.organization.is_active = False
+        self.organization.save(update_fields=("is_active", "updated_at"))
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {login.data['access']}"
+        )
+        access_response = self.client.get("/api/auth/me/")
+        self.client.credentials()
+        login_response = self.client.post(
+            LOGIN_URL,
+            {"email": user.email, "password": VALID_PASSWORD},
+            format="json",
+        )
+        refresh_response = self.client.post(
+            REFRESH_URL,
+            {"refresh": login.data["refresh"]},
+            format="json",
+        )
+
+        self.assertEqual(access_response.status_code, 401)
+        self.assertNotEqual(login_response.status_code, 200)
+        self.assertNotIn("access", login_response.data)
+        self.assertNotEqual(refresh_response.status_code, 200)
+
+    def test_organization_support_in_inactive_organization_cannot_authenticate(self):
+        support = self.make_user(
+            "inactive-support@example.com",
+            role=User.Role.ORGANIZATION_SUPPORT,
+        )
+        login = self.client.post(
+            LOGIN_URL,
+            {"email": support.email, "password": VALID_PASSWORD},
+            format="json",
+        )
+        self.assertEqual(login.status_code, 200)
+
+        self.organization.is_active = False
+        self.organization.save(update_fields=("is_active", "updated_at"))
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {login.data['access']}"
+        )
+        access_response = self.client.get("/api/auth/me/")
+        self.client.credentials()
+        login_response = self.client.post(
+            LOGIN_URL,
+            {"email": support.email, "password": VALID_PASSWORD},
+            format="json",
+        )
+        refresh_response = self.client.post(
+            REFRESH_URL,
+            {"refresh": login.data["refresh"]},
+            format="json",
+        )
+
+        self.assertEqual(access_response.status_code, 401)
+        self.assertNotEqual(login_response.status_code, 200)
+        self.assertNotEqual(refresh_response.status_code, 200)
+
+    def test_global_admin_without_organization_remains_able_to_authenticate(self):
+        admin = User.objects.create_superuser(
+            email="active-global-admin@example.com",
+            password=VALID_PASSWORD,
+        )
+
+        response = self.client.post(
+            LOGIN_URL,
+            {"email": admin.email, "password": VALID_PASSWORD},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(admin.organization_id)
+
+
 @override_settings(
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
     FRONTEND_URL="http://localhost:5173",

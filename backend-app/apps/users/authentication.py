@@ -18,6 +18,7 @@ class ActiveUserJWTAuthentication(JWTAuthentication):
         user = super().get_user(validated_token)
         if (
             not user.is_active
+            or not user.should_be_active()
             or not getattr(user, "email_verified", False)
             or getattr(user, "approval_status", None) != "approved"
         ):

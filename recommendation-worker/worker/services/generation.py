@@ -31,7 +31,13 @@ def bootstrap_organization(organization_id, using="default", batch_size=500):
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
     with transaction.atomic(using=using):
-        Organization.objects.using(using).get(pk=organization_id)
+        organization = (
+            Organization.objects.using(using)
+            .select_for_update()
+            .get(pk=organization_id)
+        )
+        if not organization.is_active:
+            raise GenerationError("Organization is inactive")
         OrganizationRecommendationState.objects.using(using).get_or_create(organization_id=organization_id)
         changed = False
         for entity_model, state_model, field in (
@@ -51,6 +57,13 @@ def bootstrap_organization(organization_id, using="default", batch_size=500):
 
 def _start(organization_id, model_name, model_version, force, using):
     with transaction.atomic(using=using):
+        organization = (
+            Organization.objects.using(using)
+            .select_for_update()
+            .get(pk=organization_id)
+        )
+        if not organization.is_active:
+            raise GenerationError("Organization is inactive")
         state = OrganizationRecommendationState.objects.using(using).select_for_update().get(organization_id=organization_id)
         generations = RecommendationGeneration.objects.using(using).filter(organization_id=organization_id)
         if generations.filter(status=RecommendationGeneration.Status.BUILDING).exists():

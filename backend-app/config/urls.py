@@ -38,6 +38,7 @@ urlpatterns = [
     path("api/account/", include("apps.users.account_urls")),
     path("api/profile/", include("apps.users.profile_urls")),
     path("api/users/", include("apps.users.public_urls")),
+    path("api/recommendations/", include("apps.recommendations.urls")),
     path("api/opportunities/", include("apps.opportunities.urls")),
     path("api/bookmarks/", BookmarkListView.as_view(), name="bookmark-list"),
     path("api/applications/", include("apps.applications.urls")),
