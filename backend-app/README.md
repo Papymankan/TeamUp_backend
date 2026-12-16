@@ -280,14 +280,14 @@ Visit <http://127.0.0.1:8000/admin/> to manage records.
 
 Create a **Web Service** from this repository and configure:
 
-- **Root Directory:** `.` (the repository root)
+- **Root Directory:** `backend-app`
 - **Build Command:** `pip install -r requirements.txt && python manage.py collectstatic --no-input && python manage.py migrate --no-input`
 - **Start Command:** `gunicorn config.wsgi:application --bind 0.0.0.0:$PORT`
 - **Health Check Path:** `/api/health/`
 
 Render's build command installs requirements, collects static assets, and
-applies migrations. This repository's root is the Django project directory, so
-leave Render's root directory at `.` (the default).
+applies migrations. The Django project is in `backend-app`, so set that as
+Render's root directory; the commands then run from the project directory.
 
 Set these Render environment variables (use values from your Neon connection
 details; never put credentials in the repository):
@@ -335,8 +335,8 @@ logged.
 
 ## Deploy to Wasmer Edge
 
-Configure Wasmer to install dependencies from `requirements.txt` with `uv`,
-then use:
+Set Wasmer's **Root directory** to `backend-app`. Configure it to install
+dependencies from that directory's `requirements.txt` with `uv`, then use:
 
 - **Build command:** `bash build.sh`
 - **Start command:** `uvicorn config.asgi:application --host 0.0.0.0 --port 8080`
@@ -344,7 +344,11 @@ then use:
 Wasmer's build script only collects static files; it does not install
 dependencies or run migrations. Keep Wasmer's generated `after_deploy` command
 `python manage.py migrate` enabled so migrations run after deployment. The
-script uses `set -euo pipefail`, so static collection failure stops the build.
+commands run from `backend-app`, so the existing relative paths to
+`requirements.txt`, `build.sh`, `manage.py` and `config.asgi` remain valid. The
+worker is a sibling directory and is not installed or started by this backend
+configuration. The script uses `set -euo pipefail`, so static collection
+failure stops the build.
 
 Set the same application, database, SMTP, and frontend variables listed above,
 using your actual Wasmer hostname (without a scheme) for `DJANGO_ALLOWED_HOSTS`,
