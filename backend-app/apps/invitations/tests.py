@@ -1,12 +1,18 @@
 from datetime import timedelta
 from decimal import Decimal
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from unittest import skipUnless
+from unittest.mock import patch
 
 from django.core import mail
-from django.test import TestCase, override_settings
+from django.db import close_old_connections, connection
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 
+from apps.applications.models import Application
 from apps.notifications.models import Notification
 from apps.opportunities.models import Opportunity
 from apps.users.models import Organization, PortfolioItem, User
@@ -252,6 +258,79 @@ class InvitationAPITests(TestCase):
         self.assertEqual(declined.status, Invitation.Status.DECLINED)
         self.assertGreater(accepted.updated_at, old_updated_at)
         self.assertGreater(declined.updated_at, old_updated_at)
+        application = Application.objects.get(opportunity=self.opportunity, applicant=self.invitee)
+        self.assertEqual(application.status, Application.Status.PENDING)
+        self.assertEqual(accept_response.data["invitation"]["status"], "accepted")
+        self.assertEqual(accept_response.data["application"], {"id": application.pk, "status": "pending"})
+        self.assertFalse(Application.objects.filter(opportunity=second_opportunity, applicant=self.invitee).exists())
+        notification = Notification.objects.get(recipient=self.owner, event_type="invitation_accepted")
+        self.assertEqual(notification.action["target_id"], self.opportunity.pk)
+        self.assertEqual(notification.action["section"], "applications")
+        self.assertIn("درخواست", notification.message)
+
+    def test_created_application_appears_in_lists_and_owner_can_review(self):
+        for action in ("accept", "reject"):
+            with self.subTest(action=action):
+                opportunity = self.make_opportunity(self.owner, title=f"Review {action}")
+                invitation = self.make_invitation(opportunity=opportunity)
+                self.client.force_authenticate(self.invitee)
+                result = self.client.post(f"/api/invitations/{invitation.pk}/accept/")
+                application_id = result.data["application"]["id"]
+                self.assertEqual(result.data["application"]["status"], "pending")
+                mine = self.client.get("/api/applications/mine/")
+                self.assertIn(application_id, [item["id"] for item in mine.data["results"]])
+                self.client.force_authenticate(self.owner)
+                owner_list = self.client.get(f"/api/opportunities/{opportunity.pk}/applications/")
+                application = next(item for item in owner_list.data["results"] if item["id"] == application_id)
+                self.assertEqual(application["applicant"]["id"], self.invitee.pk)
+                self.assertEqual(self.client.get(f"/api/users/{self.invitee.pk}/").status_code, 200)
+                reviewed = self.client.post(f"/api/applications/{application_id}/{action}/")
+                self.assertEqual(reviewed.status_code, 200)
+                self.assertEqual(reviewed.data["status"], "accepted" if action == "accept" else "rejected")
+
+    def test_existing_application_preserves_status_and_invitation(self):
+        for application_status in (Application.Status.PENDING, Application.Status.ACCEPTED, Application.Status.REJECTED, Application.Status.WITHDRAWN):
+            with self.subTest(application_status=application_status):
+                opportunity = self.make_opportunity(self.owner, title=f"Existing {application_status}")
+                invitation = self.make_invitation(opportunity=opportunity)
+                application = Application.objects.create(opportunity=opportunity, applicant=self.invitee, status=application_status)
+                self.client.force_authenticate(self.invitee)
+                response = self.client.post(f"/api/invitations/{invitation.pk}/accept/")
+                self.assertEqual(response.status_code, 400)
+                application.refresh_from_db()
+                invitation.refresh_from_db()
+                self.assertEqual(application.status, application_status)
+                self.assertEqual(invitation.status, Invitation.Status.PENDING)
+                self.assertEqual(Application.objects.filter(opportunity=opportunity, applicant=self.invitee).count(), 1)
+
+    def test_repeat_accept_does_not_duplicate_application_or_notification(self):
+        invitation = self.make_invitation()
+        self.client.force_authenticate(self.invitee)
+        self.assertEqual(self.client.post(f"/api/invitations/{invitation.pk}/accept/").status_code, 200)
+        self.assertEqual(self.client.post(f"/api/invitations/{invitation.pk}/accept/").status_code, 400)
+        self.assertEqual(Application.objects.filter(opportunity=self.opportunity, applicant=self.invitee).count(), 1)
+        self.assertEqual(Notification.objects.filter(event_type="invitation_accepted", recipient=self.owner).count(), 1)
+
+    def test_failed_application_creation_rolls_back_invitation(self):
+        invitation = self.make_invitation()
+        self.client.force_authenticate(self.invitee)
+        with patch("apps.invitations.views.Application.objects.create", side_effect=RuntimeError("creation failure")):
+            self.assertEqual(self.client.post(f"/api/invitations/{invitation.pk}/accept/").status_code, 500)
+        invitation.refresh_from_db()
+        self.assertEqual(invitation.status, Invitation.Status.PENDING)
+        self.assertFalse(Application.objects.filter(opportunity=self.opportunity, applicant=self.invitee).exists())
+        self.assertFalse(Notification.objects.filter(event_type="invitation_accepted").exists())
+
+    def test_unpublished_or_suspended_opportunity_cannot_create_application(self):
+        invitation = self.make_invitation()
+        self.client.force_authenticate(self.invitee)
+        for field, value in (("status", Opportunity.Status.CLOSED), ("moderation_status", Opportunity.ModerationStatus.SUSPENDED)):
+            with self.subTest(field=field):
+                Opportunity.objects.filter(pk=self.opportunity.pk).update(**{field: value})
+                self.assertEqual(self.client.post(f"/api/invitations/{invitation.pk}/accept/").status_code, 400)
+                Opportunity.objects.filter(pk=self.opportunity.pk).update(status=Opportunity.Status.PUBLISHED, moderation_status=Opportunity.ModerationStatus.NORMAL)
+        invitation.refresh_from_db()
+        self.assertEqual(invitation.status, Invitation.Status.PENDING)
 
     def test_non_recipient_cannot_respond(self):
         invitation = self.make_invitation()
@@ -343,3 +422,30 @@ class InvitationAPITests(TestCase):
         self.assertEqual(send_response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(sent_response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertFalse(Invitation.objects.exists())
+
+
+@skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locks")
+class InvitationAcceptanceConcurrencyTests(TransactionTestCase):
+    def test_concurrent_acceptance_creates_one_application(self):
+        organization = Organization.objects.create(name="Invitation concurrency", slug="invitation-concurrency")
+        owner = User.objects.create_user(email="invitation-owner-concurrency@example.com", organization=organization)
+        invitee = User.objects.create_user(email="invitation-invitee-concurrency@example.com", organization=organization)
+        opportunity = Opportunity.objects.create(owner=owner, organization=organization, title="Concurrency", category="project", weekly_time_commitment_hours=1, status=Opportunity.Status.PUBLISHED)
+        invitation = Invitation.objects.create(opportunity=opportunity, inviter=owner, invitee=invitee)
+        barrier = Barrier(2)
+
+        def accept():
+            close_old_connections()
+            try:
+                client = APIClient()
+                client.force_authenticate(User.objects.get(pk=invitee.pk))
+                barrier.wait(timeout=15)
+                return client.post(f"/api/invitations/{invitation.pk}/accept/").status_code
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(accept) for _ in range(2)]
+            self.assertEqual(sorted(future.result(timeout=30) for future in futures), [200, 400])
+        self.assertEqual(Application.objects.filter(opportunity=opportunity, applicant=invitee).count(), 1)
+        self.assertEqual(Notification.objects.filter(recipient=owner, event_type="invitation_accepted").count(), 1)

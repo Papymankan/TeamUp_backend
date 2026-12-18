@@ -8,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.applications.models import Application
 from apps.notifications.services import create_notification
 from apps.opportunities.models import Opportunity
 from apps.users.eligibility import is_eligible_member
@@ -20,7 +21,7 @@ from apps.users.permissions import IsMember
 
 from .email_utils import send_invitation_email
 from .models import Invitation
-from .serializers import InvitationCreateSerializer, InvitationSerializer
+from .serializers import InvitationAcceptanceSerializer, InvitationCreateSerializer, InvitationSerializer
 
 
 class InvitationPagination(PageNumberPagination):
@@ -213,56 +214,86 @@ class InvitationResponseView(APIView):
     serializer_class = InvitationSerializer
     response_status: str
 
-    @extend_schema(responses={200: InvitationSerializer})
     def post(self, request, pk):
-        with transaction.atomic():
-            invitation = get_object_or_404(
-                Invitation.objects.select_for_update().select_related(
-                    "opportunity",
-                    "inviter",
-                    "invitee",
-                ),
-                pk=pk,
-                invitee=request.user,
-            )
-            if invitation.status != Invitation.Status.PENDING:
-                raise serializers.ValidationError(
-                    {"detail": "وضعیت این دعوت قبلاً مشخص شده است."}
+        opportunity_id = None
+        try:
+            with transaction.atomic():
+                invitation = get_object_or_404(
+                    Invitation.objects.select_for_update(of=("self",)).select_related(
+                        "opportunity", "inviter", "invitee",
+                    ),
+                    pk=pk,
+                    invitee=request.user,
                 )
+                if invitation.status != Invitation.Status.PENDING:
+                    raise serializers.ValidationError(
+                        {"detail": "وضعیت این دعوت قبلاً مشخص شده است."}
+                    )
 
-            invitation.status = self.response_status
-            invitation.save(update_fields=["status", "updated_at"])
-            accepted = self.response_status == Invitation.Status.ACCEPTED
-            create_notification(
-                recipient=invitation.inviter,
-                title="پاسخ به دعوت همکاری",
-                message=(
-                    f'دعوت شما برای فرصت "{invitation.opportunity.title}" '
-                    f'{"پذیرفته شد" if accepted else "رد شد"}.'
-                ),
-                event_type=(
-                    "invitation_accepted" if accepted else "invitation_declined"
-                ),
-                action={
-                    "type": "navigate",
-                    "target_type": "opportunity",
-                    "target_id": invitation.opportunity_id,
-                    "section": "invitations",
-                },
-                dedupe_key=(
-                    f"invitation-{self.response_status}:{invitation.pk}"
-                ),
-            )
+                accepted = self.response_status == Invitation.Status.ACCEPTED
+                application = None
+                if accepted:
+                    if request.user.role != User.Role.MEMBER:
+                        raise PermissionDenied("فقط کاربران عادی می‌توانند درخواست ارسال کنند.")
+                    opportunity = get_object_or_404(
+                        filter_opportunities_for_user(
+                            Opportunity.objects.select_for_update(), request.user,
+                        ),
+                        pk=invitation.opportunity_id,
+                    )
+                    opportunity_id = opportunity.pk
+                    if opportunity.moderation_status == Opportunity.ModerationStatus.SUSPENDED:
+                        raise serializers.ValidationError({"opportunity": "این فرصت تعلیق‌شده است."})
+                    if opportunity.status != Opportunity.Status.PUBLISHED:
+                        raise serializers.ValidationError({"opportunity": "فقط فرصت‌های منتشرشده درخواست می‌پذیرند."})
+                    if opportunity.owner_id == request.user.pk:
+                        raise serializers.ValidationError({"opportunity": "نمی‌توانید برای فرصت خودتان درخواست ارسال کنید."})
+                    if Application.objects.filter(opportunity=opportunity, applicant=request.user).exists():
+                        raise serializers.ValidationError({"detail": "برای این فرصت قبلاً درخواست ارسال کرده‌اید."})
+                    application = Application.objects.create(
+                        opportunity=opportunity, applicant=request.user, status=Application.Status.PENDING,
+                    )
 
-        return Response(
-            InvitationSerializer(invitation).data,
-            status=status.HTTP_200_OK,
-        )
+                invitation.status = self.response_status
+                invitation.save(update_fields=["status", "updated_at"])
+                create_notification(
+                    recipient=opportunity.owner if accepted else invitation.inviter,
+                    title="پاسخ به دعوت همکاری",
+                    message=(
+                        f'دعوت فرصت "{invitation.opportunity.title}" پذیرفته شد و درخواست جدیدی ثبت شد.'
+                        if accepted else f'دعوت شما برای فرصت "{invitation.opportunity.title}" رد شد.'
+                    ),
+                    event_type="invitation_accepted" if accepted else "invitation_declined",
+                    action={
+                        "type": "navigate", "target_type": "opportunity",
+                        "target_id": invitation.opportunity_id,
+                        "section": "applications" if accepted else "invitations",
+                    },
+                    dedupe_key=f"invitation-{self.response_status}:{invitation.pk}",
+                )
+        except IntegrityError as error:
+            if opportunity_id is not None and Application.objects.filter(
+                opportunity_id=opportunity_id, applicant=request.user,
+            ).exists():
+                raise serializers.ValidationError({"detail": "برای این فرصت قبلاً درخواست ارسال کرده‌اید."}) from error
+            raise
+
+        if accepted:
+            return Response(InvitationAcceptanceSerializer({"invitation": invitation, "application": application}).data)
+        return Response(InvitationSerializer(invitation).data)
 
 
 class InvitationAcceptView(InvitationResponseView):
     response_status = Invitation.Status.ACCEPTED
 
+    @extend_schema(request=None, responses={200: InvitationAcceptanceSerializer})
+    def post(self, request, pk):
+        return super().post(request, pk)
+
 
 class InvitationDeclineView(InvitationResponseView):
     response_status = Invitation.Status.DECLINED
+
+    @extend_schema(request=None, responses={200: InvitationSerializer})
+    def post(self, request, pk):
+        return super().post(request, pk)

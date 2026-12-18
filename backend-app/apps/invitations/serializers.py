@@ -40,3 +40,13 @@ class InvitationSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = fields
+
+
+class InvitationApplicationSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    status = serializers.CharField(read_only=True)
+
+
+class InvitationAcceptanceSerializer(serializers.Serializer):
+    invitation = InvitationSerializer(read_only=True)
+    application = InvitationApplicationSerializer(read_only=True)
