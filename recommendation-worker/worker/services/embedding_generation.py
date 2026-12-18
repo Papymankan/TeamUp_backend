@@ -9,6 +9,10 @@ from .embedding_provider import validate_vector
 from .semantic_text import opportunity_text, source_hash, user_text
 
 
+class RecommendationStateMissing(RuntimeError):
+    pass
+
+
 def _fingerprint(embedding):
     if embedding is None:
         return None
@@ -28,10 +32,15 @@ def _current(embedding, provider, digest):
 def _generate(entity_id, provider, entity_model, state_model, embedding_model, relation, builder, using):
     lookup = {f"{relation}_id": entity_id}
     with transaction.atomic(using=using):
-        entities = entity_model.objects.using(using).select_for_update()
+        try:
+            state = state_model.objects.using(using).select_for_update().get(**lookup)
+        except state_model.DoesNotExist as exc:
+            raise RecommendationStateMissing(
+                f"{relation.capitalize()} recommendation state is missing; "
+                "run the state preflight while source writes are quiesced"
+            ) from exc
+        entities = entity_model.objects.using(using)
         entity = (entities.only("pk", "organization_id") if relation == "user" else entities).get(pk=entity_id)
-        state, _ = state_model.objects.using(using).get_or_create(**lookup)
-        state = state_model.objects.using(using).select_for_update().get(pk=state.pk)
         revision = state.source_revision
         embedding = embedding_model.objects.using(using).filter(**lookup).first()
         baseline = _fingerprint(embedding)
@@ -47,9 +56,9 @@ def _generate(entity_id, provider, entity_model, state_model, embedding_model, r
         vector = None
 
     with transaction.atomic(using=using):
-        entities = entity_model.objects.using(using).select_for_update()
-        entity = (entities.only("pk", "organization_id") if relation == "user" else entities).get(pk=entity_id)
         state = state_model.objects.using(using).select_for_update().get(**lookup)
+        entities = entity_model.objects.using(using)
+        entity = (entities.only("pk", "organization_id") if relation == "user" else entities).get(pk=entity_id)
         if state.source_revision != revision or source_hash(builder(entity)) != digest:
             return "stale"
         current = embedding_model.objects.using(using).filter(**lookup).first()

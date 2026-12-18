@@ -29,6 +29,37 @@ class ChangeTrackingTests(TestCase):
     def org_revision(self):
         return OrganizationRecommendationState.objects.get(organization=self.organization).recommendation_revision
 
+    def test_new_organization_creates_recommendation_state(self):
+        organization = Organization.objects.create(
+            name="State initialized",
+            slug="state-initialized",
+        )
+
+        state = OrganizationRecommendationState.objects.get(organization=organization)
+
+        self.assertGreater(state.recommendation_revision, 0)
+        self.assertEqual(state.processed_revision, 0)
+
+    def test_new_user_and_opportunity_create_recommendation_states(self):
+        user = User.objects.create_user(
+            email="new-state-user@example.com",
+            organization=self.organization,
+        )
+        opportunity = Opportunity.objects.create(
+            owner=user,
+            organization=self.organization,
+            title="New state opportunity",
+            category="project",
+            weekly_time_commitment_hours=2,
+        )
+
+        self.assertTrue(UserRecommendationState.objects.filter(user=user).exists())
+        self.assertTrue(
+            OpportunityRecommendationState.objects.filter(
+                opportunity=opportunity
+            ).exists()
+        )
+
     def user_state(self):
         return UserRecommendationState.objects.get(user=self.user)
 
@@ -198,7 +229,10 @@ class ChangeTrackingTests(TestCase):
         client.force_authenticate(admin)
         before = self.user_state().source_revision
         before_organization_revision = self.org_revision()
-        response = client.post(f"/api/admin/organizations/{self.organization.pk}/deactivate/")
+        response = client.post(
+            f"/api/admin/organizations/{self.organization.pk}/deactivate/",
+            secure=True,
+        )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.org_revision(), before_organization_revision + 1)
         self.assertGreater(self.user_state().source_revision, before)
@@ -206,7 +240,10 @@ class ChangeTrackingTests(TestCase):
         self.user.refresh_from_db()
         self.assertFalse(self.user.is_active)
 
-        response = client.post(f"/api/admin/organizations/{self.organization.pk}/activate/")
+        response = client.post(
+            f"/api/admin/organizations/{self.organization.pk}/activate/",
+            secure=True,
+        )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.org_revision(), before_organization_revision + 2)
         self.assertGreater(self.user_state().source_revision, before)
@@ -228,7 +265,9 @@ class ChangeTrackingTests(TestCase):
 class OrganizationRevisionConcurrencyTests(TransactionTestCase):
     def test_concurrent_increments_are_not_lost(self):
         organization = Organization.objects.create(name="Concurrency", slug="concurrency")
-        OrganizationRecommendationState.objects.create(organization=organization)
+        before = OrganizationRecommendationState.objects.get(
+            organization=organization
+        ).recommendation_revision
         barrier = Barrier(2)
 
         def increment():
@@ -242,4 +281,4 @@ class OrganizationRevisionConcurrencyTests(TransactionTestCase):
         with ThreadPoolExecutor(max_workers=2) as executor:
             list(executor.map(lambda _: increment(), range(2)))
         state = OrganizationRecommendationState.objects.get(organization=organization)
-        self.assertEqual(state.recommendation_revision, 2)
+        self.assertEqual(state.recommendation_revision, before + 2)

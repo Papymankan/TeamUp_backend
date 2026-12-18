@@ -27,17 +27,22 @@ class GenerationResult:
     recommendation_count: int
 
 
-def bootstrap_organization(organization_id, using="default", batch_size=500):
+def bootstrap_organization(
+    organization_id,
+    using="default",
+    batch_size=500,
+    *,
+    source_writes_quiesced=False,
+):
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
-    with transaction.atomic(using=using):
-        organization = (
-            Organization.objects.using(using)
-            .select_for_update()
-            .get(pk=organization_id)
+    if not source_writes_quiesced:
+        raise GenerationError(
+            "State initialization requires source writes to be quiesced; "
+            "run the explicit state preflight"
         )
-        if not organization.is_active:
-            raise GenerationError("Organization is inactive")
+    with transaction.atomic(using=using):
+        Organization.objects.using(using).only("pk").get(pk=organization_id)
         OrganizationRecommendationState.objects.using(using).get_or_create(organization_id=organization_id)
         changed = False
         for entity_model, state_model, field in (
@@ -55,16 +60,63 @@ def bootstrap_organization(organization_id, using="default", batch_size=500):
             OrganizationRecommendationState.objects.using(using).filter(organization_id=organization_id).update(recommendation_revision=F("recommendation_revision") + 1)
 
 
+def bootstrap_unaffiliated_user_states(
+    using="default",
+    batch_size=500,
+    *,
+    source_writes_quiesced=False,
+):
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+    if not source_writes_quiesced:
+        raise GenerationError(
+            "State initialization requires source writes to be quiesced; "
+            "run the explicit state preflight"
+        )
+    user_model = get_user_model()
+    missing = iter(
+        user_model.objects.using(using)
+        .filter(organization_id__isnull=True, recommendation_state__isnull=True)
+        .values_list("pk", flat=True)
+        .iterator(chunk_size=batch_size)
+    )
+    initialized = 0
+    with transaction.atomic(using=using):
+        while ids := list(islice(missing, batch_size)):
+            UserRecommendationState.objects.using(using).bulk_create(
+                [UserRecommendationState(user_id=user_id) for user_id in ids],
+                ignore_conflicts=True,
+                batch_size=batch_size,
+            )
+            initialized += len(ids)
+    return initialized
+
+
+def require_organization_states(organization_id, using="default"):
+    if not OrganizationRecommendationState.objects.using(using).filter(
+        organization_id=organization_id
+    ).exists():
+        raise GenerationError(
+            "Organization recommendation state is missing; run the state preflight "
+            "while source writes are quiesced"
+        )
+    for entity_model in (get_user_model(), Opportunity):
+        if entity_model.objects.using(using).filter(
+            organization_id=organization_id,
+            recommendation_state__isnull=True,
+        ).exists():
+            raise GenerationError(
+                "Entity recommendation state is missing; run the state preflight "
+                "while source writes are quiesced"
+            )
+
+
 def _start(organization_id, model_name, model_version, force, using):
     with transaction.atomic(using=using):
-        organization = (
-            Organization.objects.using(using)
-            .select_for_update()
-            .get(pk=organization_id)
-        )
+        state = OrganizationRecommendationState.objects.using(using).select_for_update().get(organization_id=organization_id)
+        organization = Organization.objects.using(using).only("is_active").get(pk=organization_id)
         if not organization.is_active:
             raise GenerationError("Organization is inactive")
-        state = OrganizationRecommendationState.objects.using(using).select_for_update().get(organization_id=organization_id)
         generations = RecommendationGeneration.objects.using(using).filter(organization_id=organization_id)
         if generations.filter(status=RecommendationGeneration.Status.BUILDING).exists():
             raise GenerationError("A build already exists; recover it explicitly only after verifying the worker stopped")
@@ -95,7 +147,7 @@ def generate_recommendations(organization_id, *, model_name, model_version, forc
     _validate_identity(model_name, model_version)
     if batch_size < 1:
         raise ValueError("batch_size must be positive")
-    bootstrap_organization(organization_id, using=using, batch_size=batch_size)
+    require_organization_states(organization_id, using=using)
     generation, revision, active = _start(organization_id, model_name, model_version, force, using)
     if active is not None:
         return GenerationResult("unchanged", active.pk, active.recommendations.count())

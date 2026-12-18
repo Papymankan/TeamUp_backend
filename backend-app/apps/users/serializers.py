@@ -329,6 +329,7 @@ class ProfileSerializer(StrictInputMixin, serializers.ModelSerializer):
         min_value=Decimal("0.00"),
         max_value=Decimal("168.00"),
         required=False,
+        allow_null=True,
     )
 
     class Meta:

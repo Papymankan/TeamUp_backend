@@ -3,7 +3,11 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Q
 
 from apps.opportunities.models import Opportunity
-from worker.services.embedding_generation import generate_opportunity_embedding, generate_user_embedding
+from worker.services.embedding_generation import (
+    RecommendationStateMissing,
+    generate_opportunity_embedding,
+    generate_user_embedding,
+)
 from worker.services.embedding_provider import QwenEmbeddingProvider
 
 
@@ -52,6 +56,9 @@ class Command(BaseCommand):
                         self.stderr.write(f"{label} {entity_id}: source or embedding changed during generation; retry")
                     else:
                         totals[result] += 1
+                except RecommendationStateMissing as exc:
+                    totals["failed"] += 1
+                    self.stderr.write(f"{label} {entity_id}: {exc}")
                 except Exception as exc:
                     totals["failed"] += 1
                     self.stderr.write(f"{label} {entity_id}: {type(exc).__name__}")

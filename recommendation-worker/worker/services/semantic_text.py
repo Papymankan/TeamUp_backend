@@ -1,4 +1,5 @@
 import hashlib
+import re
 from html.parser import HTMLParser
 
 
@@ -32,7 +33,8 @@ class _TextParser(HTMLParser):
 def clean_text(value):
     parser = _TextParser()
     parser.feed(str(value or ""))
-    return " ".join("".join(parser.parts).split())
+    text = " ".join("".join(parser.parts).split())
+    return re.sub(r"\s+([,.;:!?،؛؟٪%…)\]}])", r"\1", text)
 
 
 def _add(lines, label, values):

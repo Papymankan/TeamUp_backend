@@ -44,14 +44,10 @@ def validate_generation(generation, expected_count, using="default"):
 
 def activate_generation(organization_id, generation_id, captured_revision, expected_count, using="default"):
     with transaction.atomic(using=using):
-        organization = (
-            Organization.objects.using(using)
-            .select_for_update()
-            .get(pk=organization_id)
-        )
+        state = OrganizationRecommendationState.objects.using(using).select_for_update().get(organization_id=organization_id)
+        organization = Organization.objects.using(using).only("is_active").get(pk=organization_id)
         if not organization.is_active:
             raise PublicationError("Organization is inactive")
-        state = OrganizationRecommendationState.objects.using(using).select_for_update().get(organization_id=organization_id)
         generation = RecommendationGeneration.objects.using(using).select_for_update().get(pk=generation_id)
         if generation.organization_id != organization_id or generation.status != RecommendationGeneration.Status.BUILDING:
             raise PublicationError("Generation is no longer eligible for activation")

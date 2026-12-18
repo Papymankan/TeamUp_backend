@@ -46,7 +46,11 @@ PostgreSQL connection later, set `DB_ENGINE=postgresql` and provide `DB_NAME`,
 `DB_USER`, `DB_PASSWORD`, `DB_HOST`, and `DB_PORT`. No shared or production
 database is configured. Set `DB_SSLMODE=require` for Neon; leaving
 `DB_SSLMODE` empty preserves the PostgreSQL driver's default behavior. `.env`
-is ignored by Git.
+is ignored by Git. For local PostgreSQL test runs only, optionally set
+`DB_TEST_TEMPLATE` to a dedicated database template containing required
+extensions such as pgvector but no application schema or data. Django clones
+that template when creating its temporary test database. Do not use a populated
+development or production database as the template.
 
 ## Run the development server
 

@@ -89,8 +89,7 @@ def changed(sender, instance, using, created=False, raw=False, **kwargs):
         for organization_id in Opportunity.objects.using(using).filter(pk__in=ids).values_list("organization_id", flat=True).distinct():
             mark_organization_recommendations_dirty(organization_id, using)
     elif sender is Organization:
-        if old is not None:
-            mark_organization_recommendations_dirty(instance.pk, using)
+        mark_organization_recommendations_dirty(instance.pk, using)
     else:
         if old is not None:
             _catalog_changed(sender, instance.pk, using)

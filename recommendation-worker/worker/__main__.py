@@ -26,6 +26,12 @@ def parser():
     recover = commands.add_parser("recover", help="Mark an abandoned build failed")
     recover.add_argument("organization_id", type=int)
     recover.add_argument("generation_id", type=int)
+    bootstrap = commands.add_parser(
+        "bootstrap-states",
+        help="Initialize recommendation state while source writes are quiesced",
+    )
+    bootstrap.add_argument("--confirm-source-writes-quiesced", action="store_true")
+    bootstrap.add_argument("--batch-size", type=int)
     return root
 
 
@@ -79,6 +85,13 @@ def main(argv=None):
         elif args.operation == "recommendations":
             from worker.commands.generate_recommendations import Command
             call_command(Command(), args.organization_id, force=args.force, batch_size=args.batch_size if args.batch_size is not None else default_batch_size)
+        elif args.operation == "bootstrap-states":
+            from worker.commands.bootstrap_states import Command
+            call_command(
+                Command(),
+                confirm_source_writes_quiesced=args.confirm_source_writes_quiesced,
+                batch_size=args.batch_size if args.batch_size is not None else default_batch_size,
+            )
         else:
             from worker.commands.generate_recommendations import Command
             call_command(Command(), args.organization_id, recover_building=args.generation_id)

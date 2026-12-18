@@ -92,17 +92,19 @@ elif DB_ENGINE == "postgresql":
     db_sslmode = os.getenv("DB_SSLMODE", "").strip()
     if db_sslmode:
         db_options["sslmode"] = db_sslmode
-    DATABASES = {
-        "default": {
-            "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.getenv("DB_NAME", "teamup"),
-            "USER": os.getenv("DB_USER", ""),
-            "PASSWORD": os.getenv("DB_PASSWORD", ""),
-            "HOST": os.getenv("DB_HOST", "localhost"),
-            "PORT": os.getenv("DB_PORT", "5432"),
-            "OPTIONS": db_options,
-        }
+    db_config = {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": os.getenv("DB_NAME", "teamup"),
+        "USER": os.getenv("DB_USER", ""),
+        "PASSWORD": os.getenv("DB_PASSWORD", ""),
+        "HOST": os.getenv("DB_HOST", "localhost"),
+        "PORT": os.getenv("DB_PORT", "5432"),
+        "OPTIONS": db_options,
     }
+    db_test_template = os.getenv("DB_TEST_TEMPLATE", "").strip()
+    if db_test_template:
+        db_config["TEST"] = {"TEMPLATE": db_test_template}
+    DATABASES = {"default": db_config}
 else:
     raise ImproperlyConfigured(
         "DB_ENGINE must be either 'sqlite' or 'postgresql'."

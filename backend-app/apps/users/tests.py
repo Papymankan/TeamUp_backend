@@ -89,6 +89,7 @@ class UserAndProfileTests(TestCase):
 
         self.assertIsInstance(user.profile, Profile)
         self.assertEqual(Profile.objects.filter(user=user).count(), 1)
+        self.assertIsNone(user.profile.weekly_available_hours)
 
         with self.assertRaises(IntegrityError):
             with transaction.atomic():
@@ -100,6 +101,11 @@ class UserAndProfileTests(TestCase):
             password="secure-test-password",
         )
         profile = user.profile
+        self.assertIsNone(profile.weekly_available_hours)
+        profile.full_clean()
+        profile.save()
+        profile.refresh_from_db()
+        self.assertIsNone(profile.weekly_available_hours)
 
         for hours in (Decimal("-0.01"), Decimal("168.01")):
             profile.weekly_available_hours = hours
@@ -301,11 +307,47 @@ class StageThreeProfileAPITests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
 
     def test_weekly_availability_supports_valid_values_and_rejects_invalid(self):
+        null_response = self.client.patch(
+            "/api/profile/",
+            {"weekly_available_hours": None},
+            format="json",
+        )
+        self.assertEqual(null_response.status_code, status.HTTP_200_OK)
+        self.user.profile.refresh_from_db()
+        self.assertIsNone(self.user.profile.weekly_available_hours)
+
+        zero_response = self.client.patch(
+            "/api/profile/",
+            {"weekly_available_hours": "0"},
+        )
+        self.assertEqual(zero_response.status_code, status.HTTP_200_OK)
+        self.user.profile.refresh_from_db()
+        self.assertEqual(
+            self.user.profile.weekly_available_hours,
+            Decimal("0.00"),
+        )
+
         valid_response = self.client.patch(
             "/api/profile/",
             {"weekly_available_hours": "15.50"},
         )
         self.assertEqual(valid_response.status_code, status.HTTP_200_OK)
+        self.user.profile.refresh_from_db()
+        self.assertEqual(
+            self.user.profile.weekly_available_hours,
+            Decimal("15.50"),
+        )
+
+        omitted_response = self.client.patch(
+            "/api/profile/",
+            {"bio": "Availability remains unchanged."},
+        )
+        self.assertEqual(omitted_response.status_code, status.HTTP_200_OK)
+        self.user.profile.refresh_from_db()
+        self.assertEqual(
+            self.user.profile.weekly_available_hours,
+            Decimal("15.50"),
+        )
 
         invalid_responses = (
             ("-1", status.HTTP_400_BAD_REQUEST),

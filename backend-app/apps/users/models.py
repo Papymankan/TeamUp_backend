@@ -581,7 +581,9 @@ class Profile(TrackedSaveMixin, models.Model):
     weekly_available_hours = models.DecimalField(
         max_digits=5,
         decimal_places=2,
-        default=Decimal("0.00"),
+        null=True,
+        blank=True,
+        default=None,
         validators=[
             MinValueValidator(Decimal("0.00")),
             MaxValueValidator(Decimal("168.00")),

@@ -39,6 +39,33 @@ class CandidateFilteringTests(TestCase):
     def test_shared_skill_and_equal_hours(self):
         self.assertEqual(self.pairs(), [(self.user.pk, self.opportunity.pk)])
 
+    def test_unspecified_hours_pass_availability_filter(self):
+        self.user.profile.weekly_available_hours = None
+        self.user.profile.save()
+        self.opportunity.weekly_time_commitment_hours = Decimal("168.00")
+        self.opportunity.save()
+        self.assertEqual(self.pairs(), [(self.user.pk, self.opportunity.pk)])
+
+    def test_zero_hours_only_passes_zero_commitment(self):
+        self.user.profile.weekly_available_hours = Decimal("0.00")
+        self.user.profile.save()
+        self.assertEqual(self.pairs(), [])
+
+        self.opportunity.weekly_time_commitment_hours = Decimal("0.00")
+        self.opportunity.save()
+        self.assertEqual(self.pairs(), [(self.user.pk, self.opportunity.pk)])
+
+    def test_positive_hours_respect_commitment_limit(self):
+        self.user.profile.weekly_available_hours = Decimal("5.00")
+        self.user.profile.save()
+        self.opportunity.weekly_time_commitment_hours = Decimal("5.00")
+        self.opportunity.save()
+        self.assertEqual(self.pairs(), [(self.user.pk, self.opportunity.pk)])
+
+        self.opportunity.weekly_time_commitment_hours = Decimal("5.01")
+        self.opportunity.save()
+        self.assertEqual(self.pairs(), [])
+
     def test_shared_interest_without_skill(self):
         self.opportunity.skills.clear()
         UserInterest.objects.create(user=self.user, interest=self.interest)

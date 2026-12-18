@@ -1,8 +1,9 @@
 from io import StringIO
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from worker.commands.generate_embeddings import Command as EmbeddingsCommand
@@ -22,12 +23,84 @@ class FakeProvider:
     def __init__(self):
         self.calls = 0
         self.callback = None
+        self.texts = []
 
     def embed(self, text):
         self.calls += 1
+        self.texts.append(text)
         if self.callback:
             self.callback()
         return [0.25] * 1024
+
+
+class EmbeddingDeviceTests(SimpleTestCase):
+    revision = "a" * 40
+
+    @staticmethod
+    def torch_module(cuda_available, device_name="NVIDIA RTX"):
+        cuda = SimpleNamespace(
+            is_available=lambda: cuda_available,
+            device_count=lambda: 1 if cuda_available else 0,
+            get_device_name=lambda index: device_name,
+        )
+        return SimpleNamespace(
+            __version__="test-torch",
+            version=SimpleNamespace(cuda="12.8"),
+            cuda=cuda,
+        )
+
+    def test_auto_selects_cuda_when_available(self):
+        torch_module = self.torch_module(True)
+        with patch.dict("os.environ", {"TEAMUP_EMBEDDING_DEVICE": "auto"}, clear=False):
+            with patch("worker.services.embedding_provider.importlib.import_module", return_value=torch_module):
+                provider = QwenEmbeddingProvider(revision=self.revision)
+        self.assertEqual(provider.requested_device, "auto")
+        self.assertEqual(provider.device, "cuda")
+
+    def test_auto_selects_cpu_when_cuda_unavailable(self):
+        torch_module = self.torch_module(False)
+        with patch.dict("os.environ", {"TEAMUP_EMBEDDING_DEVICE": "auto"}, clear=False):
+            with patch("worker.services.embedding_provider.importlib.import_module", return_value=torch_module):
+                provider = QwenEmbeddingProvider(revision=self.revision)
+        self.assertEqual(provider.device, "cpu")
+
+    def test_auto_falls_back_to_cpu_when_torch_is_missing(self):
+        with patch.dict("os.environ", {"TEAMUP_EMBEDDING_DEVICE": "auto"}, clear=False):
+            with patch(
+                "worker.services.embedding_provider.importlib.import_module",
+                side_effect=ModuleNotFoundError("No module named 'torch'"),
+            ):
+                provider = QwenEmbeddingProvider(revision=self.revision)
+        self.assertEqual(provider.device, "cpu")
+
+    def test_explicit_cuda_fails_when_unavailable(self):
+        torch_module = self.torch_module(False)
+        with patch.dict("os.environ", {"TEAMUP_EMBEDDING_DEVICE": "cuda"}, clear=False):
+            with patch("worker.services.embedding_provider.importlib.import_module", return_value=torch_module):
+                with self.assertRaisesRegex(ValueError, "CUDA is unavailable"):
+                    QwenEmbeddingProvider(revision=self.revision)
+
+    def test_explicit_cuda_fails_when_torch_is_missing(self):
+        with patch.dict("os.environ", {"TEAMUP_EMBEDDING_DEVICE": "cuda"}, clear=False):
+            with patch(
+                "worker.services.embedding_provider.importlib.import_module",
+                side_effect=ModuleNotFoundError("No module named 'torch'"),
+            ):
+                with self.assertRaisesRegex(ValueError, "PyTorch is not installed"):
+                    QwenEmbeddingProvider(revision=self.revision)
+
+    def test_explicit_cpu_selects_cpu_without_loading_torch(self):
+        with patch.dict("os.environ", {"TEAMUP_EMBEDDING_DEVICE": "cpu"}, clear=False):
+            with patch("worker.services.embedding_provider.importlib.import_module") as import_module:
+                provider = QwenEmbeddingProvider(revision=self.revision)
+        import_module.assert_not_called()
+        self.assertEqual(provider.requested_device, "cpu")
+        self.assertEqual(provider.device, "cpu")
+
+    def test_invalid_device_configuration_is_rejected(self):
+        with patch.dict("os.environ", {"TEAMUP_EMBEDDING_DEVICE": "gpu"}, clear=False):
+            with self.assertRaisesRegex(ValueError, "must be one of: auto, cuda, cpu"):
+                QwenEmbeddingProvider(revision=self.revision)
 
 
 class EmbeddingTests(TestCase):
@@ -59,6 +132,31 @@ class EmbeddingTests(TestCase):
         self.assertNotIn("secret", opportunity)
         self.assertNotIn("<", opportunity)
         self.assertNotEqual(source_hash(text), source_hash(text + " change"))
+
+    def test_embedding_provider_receives_canonical_plain_text(self):
+        self.opportunity.description = (
+            '<p class="description">Build <strong>React</strong> interfaces</p>'
+            "<script>secretFunction()</script>"
+            "<style>.hidden-rule { color: red; }</style>"
+        )
+        self.opportunity.save(update_fields=["description"])
+
+        self.assertEqual(
+            generate_opportunity_embedding(self.opportunity.pk, self.provider),
+            "generated",
+        )
+
+        provider_input = self.provider.texts[0]
+        self.assertIn("Description: Build React interfaces", provider_input)
+        for forbidden in (
+            "<",
+            "description",
+            "strong",
+            "secretFunction",
+            "hidden-rule",
+            "color: red",
+        ):
+            self.assertNotIn(forbidden, provider_input)
 
     def test_empty_user_text(self):
         self.assertEqual(user_text(self.user), "")

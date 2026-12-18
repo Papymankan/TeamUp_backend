@@ -1,5 +1,5 @@
 from django.contrib.auth import get_user_model
-from django.db.models import Exists, F, OuterRef, Q
+from django.db.models import BooleanField, Case, Exists, F, OuterRef, Q, Value, When
 
 from apps.applications.models import Application
 from apps.opportunities.models import Opportunity
@@ -37,17 +37,30 @@ def get_eligible_candidate_pairs(organization_id, *, using="default", chunk_size
             moderation_status=user_model.ModerationStatus.ACTIVE,
             organization__opportunities__status=Opportunity.Status.PUBLISHED,
             organization__opportunities__moderation_status=Opportunity.ModerationStatus.NORMAL,
-            profile__weekly_available_hours__gte=F(
-                "organization__opportunities__weekly_time_commitment_hours"
-            ),
+            profile__isnull=False,
         )
         .alias(
             candidate_owner=F("organization__opportunities__owner_id"),
+            availability_matches=Case(
+                When(profile__weekly_available_hours__isnull=True, then=Value(True)),
+                When(
+                    profile__weekly_available_hours__gte=F(
+                        "organization__opportunities__weekly_time_commitment_hours"
+                    ),
+                    then=Value(True),
+                ),
+                default=Value(False),
+                output_field=BooleanField(),
+            ),
             shared_skill=Exists(shared_skills),
             shared_interest=Exists(shared_interests),
             blocking_application=Exists(blocking_applications),
         )
-        .filter(Q(shared_skill=True) | Q(shared_interest=True), blocking_application=False)
+        .filter(
+            Q(shared_skill=True) | Q(shared_interest=True),
+            availability_matches=True,
+            blocking_application=False,
+        )
         .exclude(candidate_owner=F("pk"))
         .order_by("pk", "organization__opportunities__pk")
         .values_list("pk", "organization__opportunities__pk")
