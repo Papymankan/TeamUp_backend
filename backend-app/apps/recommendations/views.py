@@ -17,6 +17,7 @@ from apps.recommendations.services.retrieval import (
     get_recommendation_context,
 )
 from apps.users.models import User
+from apps.users.eligibility import is_eligible_member
 from apps.users.organization_isolation import filter_opportunities_for_user
 
 
@@ -176,12 +177,7 @@ class RecommendedUsersForOpportunityView(RecommendationListAPIView):
 
     @staticmethod
     def _is_eligible_owner(opportunity):
-        owner = opportunity.owner
-        return (
-            owner.organization_id == opportunity.organization_id
-            and owner.role == User.Role.MEMBER
-            and owner.is_active
-            and owner.email_verified
-            and owner.approval_status == User.ApprovalStatus.APPROVED
-            and owner.moderation_status == User.ModerationStatus.ACTIVE
+        return is_eligible_member(
+            opportunity.owner,
+            opportunity.organization_id,
         )

@@ -1,6 +1,6 @@
 # TeamUp recommendation worker
 
-This project runs embeddings and recommendation generation as a separate manual process. It never starts Django's web server and must not be invoked in a Wasmer HTTP request. The sibling `backend-app` remains the sole owner of models, migrations, business rules and change tracking. The worker adds the canonical backend directory to Python's import path, initializes Django with `config.settings`, and imports the same model classes and revision service. No model definitions or migrations are duplicated. Set `TEAMUP_BACKEND_PATH` to the backend project directory if it is not the default sibling. Both projects must use compatible code revisions and the same schema.
+This project runs embeddings and recommendation generation as a separate manual process on the developer's local machine. It is not deployed to Wasmer and must never be invoked in a Wasmer HTTP request. Wasmer hosts only the backend API. The sibling `backend-app` remains the sole owner of models, migrations, business rules and change tracking. The worker adds the canonical backend directory to Python's import path, initializes Django with `config.settings`, and imports the same model classes and revision service. No model definitions or migrations are duplicated. Set `TEAMUP_BACKEND_PATH` to the backend project directory if it is not the default sibling. Both projects must use compatible code revisions and the same schema.
 
 ## Setup
 
@@ -113,6 +113,9 @@ Do not install CPU-only PyTorch if CUDA inference is desired. Installing `senten
 | `DB_HOST` | PostgreSQL host or hostname. |
 | `DB_PORT` | PostgreSQL TCP port, normally `5432`. |
 | `DB_SSLMODE` | PostgreSQL SSL mode. Production Neon/managed PostgreSQL deployments should use `require` or the provider-required equivalent. |
+| `TEAMUP_EXPECTED_DB_HOST` | Required for mutating CLI commands; expected configured PostgreSQL hostname. |
+| `TEAMUP_EXPECTED_DB_NAME` | Required for mutating CLI commands; expected database name. |
+| `TEAMUP_EXPECTED_DB_USER` | Required for mutating CLI commands; expected database role. |
 | `TEAMUP_EMBEDDING_MODEL_REVISION` | Must be the immutable 40-character revision `97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3`. |
 | `WORKER_BATCH_SIZE` | Default batch size, default `500`; each operation can override it. |
 | `TEAMUP_BACKEND_PATH` | Backend source directory; the image sets `/opt/teamup/backend-app`. |
@@ -121,6 +124,25 @@ Do not install CPU-only PyTorch if CUDA inference is desired. Installing `senten
 | `TRANSFORMERS_CACHE` | Transformers cache directory; the image sets `/cache/huggingface/transformers`. |
 
 Do not copy an actual `.env` file into the container. The worker disables backend `.env` loading and requires explicit PostgreSQL and Django configuration.
+
+### Database target safeguard
+
+Every mutating `python -m worker` command verifies the initialized Django `default` connection settings against all three explicit `TEAMUP_EXPECTED_DB_*` values before dispatching the database operation. The host comparison is case-insensitive and ignores a trailing dot; database and role comparisons are exact. Missing values or any mismatch fail closed and identify the mismatched setting name only. The guard reads Django's initialized `connections["default"].settings_dict`; it does not infer the expected target from `DB_*` environment values and does not use a Neon proxy's internal server IP.
+
+The guarded commands are `embeddings`, `recommendations`, `bootstrap-states`, and `recover`. Ordinary `check` remains usable without the expected-target variables. Use `check --verify-target` for an explicit preflight; it validates the configured Django target and does not open a database connection. The mutating command repeats the same guard immediately before dispatch.
+
+From PowerShell in `recommendation-worker`, set the expected values independently from the worker connection configuration. Use placeholders here and inject real settings only into your local process; never commit production credentials, passwords, connection strings, or actual secrets:
+
+```powershell
+$env:TEAMUP_EXPECTED_DB_HOST = '<expected Neon endpoint hostname>'
+$env:TEAMUP_EXPECTED_DB_NAME = '<expected database name>'
+$env:TEAMUP_EXPECTED_DB_USER = '<expected worker role>'
+python -m worker check --verify-target
+$organizationId = 123 # Replace with the organization you intend to process.
+python -m worker recommendations $organizationId
+```
+
+The preflight compares the expected values to Django's configured host, database name, and role; it does not prove which server a hostname resolves to or make a network connection. Review the configured host and expected branch independently before running a write command. `check --verify-target` prints no credentials or target values.
 
 ### Database connectivity
 
@@ -184,7 +206,7 @@ python -m worker recover 1 42
 
 ### Initial recommendation-state preflight
 
-Before the first worker run on an existing database, stop application writes and other worker jobs targeting that database, then initialize the recommendation-state rows:
+`bootstrap-states` requires source writes to be quiesced. Before the first worker run on an existing database, stop application writes and other worker jobs targeting that database, then initialize the recommendation-state rows:
 
 ```powershell
 python -m worker bootstrap-states --confirm-source-writes-quiesced --batch-size 500

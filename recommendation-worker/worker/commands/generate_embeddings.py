@@ -1,5 +1,10 @@
+import logging
+import re
+import traceback
+
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
+from django.db import DatabaseError
 from django.db.models import Q
 
 from apps.opportunities.models import Opportunity
@@ -9,6 +14,26 @@ from worker.services.embedding_generation import (
     generate_user_embedding,
 )
 from worker.services.embedding_provider import QwenEmbeddingProvider
+
+
+logger = logging.getLogger(__name__)
+
+
+def _safe_exception_message(exc):
+    message = str(exc)
+    message = re.sub(
+        r"(?i)\bpostgres(?:ql)?(?:\+\w+)?://\S+",
+        "[redacted database URL]",
+        message,
+    )
+    message = re.sub(
+        r"(?i)\b(password|passwd|pwd)\s*([=:])\s*([^\s,;]+)",
+        r"\1\2[redacted]",
+        message,
+    )
+    message = re.sub(r'"[^"\r\n]*"', '"[redacted]"', message)
+    message = re.sub(r"'[^'\r\n]*'", "'[redacted]'", message)
+    return re.sub(r"[\r\n]+", " ", message)[:500]
 
 
 class Command(BaseCommand):
@@ -59,9 +84,32 @@ class Command(BaseCommand):
                 except RecommendationStateMissing as exc:
                     totals["failed"] += 1
                     self.stderr.write(f"{label} {entity_id}: {exc}")
+                except DatabaseError as exc:
+                    totals["failed"] += 1
+                    message = _safe_exception_message(exc)
+                    self._report_failure(label, entity_id, exc, message)
+                    raise CommandError(
+                        f"Database error while generating {label} {entity_id}: "
+                        f"{type(exc).__name__}: {message}"
+                    ) from exc
                 except Exception as exc:
                     totals["failed"] += 1
-                    self.stderr.write(f"{label} {entity_id}: {type(exc).__name__}")
+                    self._report_failure(
+                        label,
+                        entity_id,
+                        exc,
+                        _safe_exception_message(exc),
+                    )
         self.stdout.write(" ".join(f"{key}={value}" for key, value in totals.items()))
         if totals["failed"]:
             raise CommandError("Some embeddings failed; see entity IDs above.")
+
+    def _report_failure(self, label, entity_id, exc, message):
+        error = f"{label} {entity_id}: {type(exc).__name__}: {message}"
+        self.stderr.write(error)
+        traceback_context = "".join(traceback.format_tb(exc.__traceback__))
+        logger.error(
+            "Embedding generation failed: %s\nTraceback (most recent call last):\n%s",
+            error,
+            traceback_context,
+        )

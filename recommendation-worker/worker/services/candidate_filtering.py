@@ -37,6 +37,14 @@ def get_eligible_candidate_pairs(organization_id, *, using="default", chunk_size
             moderation_status=user_model.ModerationStatus.ACTIVE,
             organization__opportunities__status=Opportunity.Status.PUBLISHED,
             organization__opportunities__moderation_status=Opportunity.ModerationStatus.NORMAL,
+            organization__opportunities__owner__organization_id=F(
+                "organization__opportunities__organization_id"
+            ),
+            organization__opportunities__owner__role=user_model.Role.MEMBER,
+            organization__opportunities__owner__is_active=True,
+            organization__opportunities__owner__email_verified=True,
+            organization__opportunities__owner__approval_status=user_model.ApprovalStatus.APPROVED,
+            organization__opportunities__owner__moderation_status=user_model.ModerationStatus.ACTIVE,
             profile__isnull=False,
         )
         .alias(

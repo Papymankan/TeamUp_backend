@@ -4,6 +4,8 @@ import os
 import sys
 from pathlib import Path
 
+from worker.database_safety import DatabaseTargetError, verify_database_target
+
 
 class WorkerConfigError(Exception):
     pass
@@ -13,7 +15,12 @@ def parser():
     root = argparse.ArgumentParser(description="TeamUp independent recommendation worker")
     root.add_argument("--log-level", choices=("DEBUG", "INFO", "WARNING", "ERROR"), default="INFO")
     commands = root.add_subparsers(dest="operation", required=True)
-    commands.add_parser("check", help="Validate configuration without connecting to the database")
+    check = commands.add_parser("check", help="Validate configuration without connecting to the database")
+    check.add_argument(
+        "--verify-target",
+        action="store_true",
+        help="Verify configured database target against TEAMUP_EXPECTED_DB_* values",
+    )
     embeddings = commands.add_parser("embeddings", help="Generate embeddings")
     embeddings.add_argument("--entity", choices=("users", "opportunities", "both"), default="both")
     embeddings.add_argument("--dirty-only", action="store_true")
@@ -76,8 +83,17 @@ def main(argv=None):
     try:
         provider, default_batch_size = initialize()
         if args.operation == "check":
+            if args.verify_target:
+                verify_database_target()
+                print(
+                    "Configured database target matches expected values; "
+                    "database connection not attempted; "
+                    f"model={provider.model_name} version={provider.model_version}"
+                )
+                return 0
             print(f"Configuration valid; database connection not attempted; model={provider.model_name} version={provider.model_version}")
             return 0
+        verify_database_target()
         from django.core.management import call_command
         if args.operation == "embeddings":
             from worker.commands.generate_embeddings import Command
@@ -98,7 +114,7 @@ def main(argv=None):
         return 0
     except Exception as exc:
         from django.core.management.base import CommandError
-        if isinstance(exc, (WorkerConfigError, CommandError)):
+        if isinstance(exc, (WorkerConfigError, DatabaseTargetError, CommandError)):
             print(f"Worker error: {exc}", file=sys.stderr)
         else:
             print(f"Worker error: {type(exc).__name__}", file=sys.stderr)

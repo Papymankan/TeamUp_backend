@@ -39,6 +39,37 @@ class CandidateFilteringTests(TestCase):
     def test_shared_skill_and_equal_hours(self):
         self.assertEqual(self.pairs(), [(self.user.pk, self.opportunity.pk)])
 
+    def test_eligible_owner_preserves_candidate_pair(self):
+        self.assertTrue(self.owner.is_active)
+        self.assertTrue(self.owner.email_verified)
+        self.assertEqual(self.owner.approval_status, User.ApprovalStatus.APPROVED)
+        self.assertEqual(self.owner.moderation_status, User.ModerationStatus.ACTIVE)
+        self.assertEqual(self.pairs(), [(self.user.pk, self.opportunity.pk)])
+
+    def test_inactive_owner_excluded(self):
+        User.objects.filter(pk=self.owner.pk).update(is_active=False)
+        self.assertEqual(self.pairs(), [])
+
+    def test_unverified_owner_excluded(self):
+        self.owner.email_verified = False
+        self.owner.save()
+        self.assertEqual(self.pairs(), [])
+
+    def test_unapproved_owner_excluded(self):
+        self.owner.approval_status = User.ApprovalStatus.PENDING
+        self.owner.save()
+        self.assertEqual(self.pairs(), [])
+
+    def test_moderated_owner_excluded(self):
+        self.owner.moderation_status = User.ModerationStatus.SUSPENDED
+        self.owner.suspended_until = timezone.now() + timedelta(days=1)
+        self.owner.save()
+        self.assertEqual(self.pairs(), [])
+
+    def test_owner_without_profile_remains_eligible(self):
+        self.owner.profile.delete()
+        self.assertEqual(self.pairs(), [(self.user.pk, self.opportunity.pk)])
+
     def test_unspecified_hours_pass_availability_filter(self):
         self.user.profile.weekly_available_hours = None
         self.user.profile.save()
@@ -170,6 +201,26 @@ class CandidateFilteringTests(TestCase):
         UserSkill.objects.create(user=other_candidate, skill=self.skill)
         self.assertEqual(self.pairs(), [(self.user.pk, self.opportunity.pk)])
         self.assertEqual(self.pairs(other_org), [(other_candidate.pk, other_opportunity.pk)])
+
+    def test_opportunity_with_owner_from_another_organization_is_excluded(self):
+        other_org = Organization.objects.create(
+            name="Other owner organization",
+            slug="other-owner-organization",
+        )
+        other_owner = User.objects.create_user(
+            email="other-owner@example.com",
+            organization=other_org,
+        )
+        mismatched_opportunity = Opportunity.objects.create(
+            owner=other_owner,
+            organization=self.organization,
+            title="Mismatched owner",
+            category="project",
+            weekly_time_commitment_hours=1,
+            status=Opportunity.Status.PUBLISHED,
+        )
+        mismatched_opportunity.skills.add(self.skill)
+        self.assertEqual(self.pairs(), [(self.user.pk, self.opportunity.pk)])
 
     def test_filters_apply_to_same_opportunity(self):
         self.opportunity.skills.clear()

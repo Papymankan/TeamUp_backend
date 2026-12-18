@@ -47,6 +47,20 @@ class WorkerArchitectureTests(SimpleTestCase):
         from worker.services.recommendation_calculation import UserEmbedding as worker_model
         self.assertIs(worker_model, UserEmbedding)
 
+    def test_check_can_verify_expected_target_without_connecting(self):
+        config = self.config()
+        config.update(
+            {
+                "TEAMUP_EXPECTED_DB_HOST": config["DB_HOST"],
+                "TEAMUP_EXPECTED_DB_NAME": config["DB_NAME"],
+                "TEAMUP_EXPECTED_DB_USER": config["DB_USER"],
+            }
+        )
+        result = self.run_worker("check", "--verify-target", overrides=config)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("matches expected values", result.stdout)
+        self.assertIn("database connection not attempted", result.stdout)
+
     def test_backend_startup_without_worker(self):
         env = os.environ.copy()
         env.update({"DJANGO_SETTINGS_MODULE": "config.settings", "DJANGO_SECRET_KEY": "local-test-only", "DB_ENGINE": "sqlite", "PYTHON_DOTENV_DISABLED": "1", "PYTHONPATH": str(BACKEND_ROOT)})

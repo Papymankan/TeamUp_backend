@@ -42,6 +42,7 @@ urlpatterns = [
     path("api/opportunities/", include("apps.opportunities.urls")),
     path("api/bookmarks/", BookmarkListView.as_view(), name="bookmark-list"),
     path("api/applications/", include("apps.applications.urls")),
+    path("api/invitations/", include("apps.invitations.urls")),
     path("api/notifications/", include("apps.notifications.urls")),
     path("api/skills/", AvailableSkillListView.as_view(), name="available-skills"),
     path("api/interests/", AvailableInterestListView.as_view(), name="available-interests"),

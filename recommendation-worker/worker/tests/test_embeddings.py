@@ -3,8 +3,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.db import ProgrammingError, connection
 from django.test import SimpleTestCase, TestCase
-from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from worker.commands.generate_embeddings import Command as EmbeddingsCommand
 
@@ -249,6 +250,69 @@ class EmbeddingTests(TestCase):
             call_command(EmbeddingsCommand(), entity="both", dirty_only=True, limit=1, stdout=output)
         self.assertIn("examined=1 generated=1 skipped=0 failed=0", output.getvalue())
         self.assertEqual(self.provider.calls, 1)
+
+    def test_user_embedding_lookup_database_error_is_reported_and_stops_batch(self):
+        captured_sql = []
+        stderr = StringIO()
+        second_user = User.objects.create_user(
+            email="second-embedding@example.com",
+            organization=self.organization,
+        )
+        sensitive_error = (
+            "permission denied for table recommendations_userembedding; "
+            "password=fixture-secret; value='private profile text'; "
+            "postgresql://worker:fixture-secret@db.example/teamup"
+        )
+
+        def fail_user_embedding_read(execute, sql, params, many, context):
+            if "recommendations_userembedding" in sql and sql.lstrip().upper().startswith("SELECT"):
+                captured_sql.append(sql)
+                raise ProgrammingError(sensitive_error)
+            return execute(sql, params, many, context)
+
+        with patch(
+            "worker.commands.generate_embeddings.QwenEmbeddingProvider",
+            return_value=self.provider,
+        ), patch(
+            "worker.commands.generate_embeddings.generate_opportunity_embedding"
+        ) as opportunity_generator:
+            with self.assertLogs(
+                "worker.commands.generate_embeddings",
+                level="ERROR",
+            ) as logged:
+                with connection.execute_wrapper(fail_user_embedding_read):
+                    with self.assertRaisesRegex(
+                        CommandError,
+                        "permission denied for table recommendations_userembedding",
+                    ):
+                        call_command(
+                            EmbeddingsCommand(),
+                            entity="users",
+                            dirty_only=True,
+                            limit=2,
+                            batch_size=1,
+                            stderr=stderr,
+                        )
+
+        self.assertEqual(len(captured_sql), 1)
+        self.assertIn("SELECT", captured_sql[0].upper())
+        self.assertIn("recommendations_userembedding", captured_sql[0])
+        self.assertIn("user_id", captured_sql[0])
+        self.assertIn("permission denied for table recommendations_userembedding", stderr.getvalue())
+        self.assertNotIn("fixture-secret", stderr.getvalue())
+        self.assertNotIn("private profile text", stderr.getvalue())
+        self.assertNotIn("postgresql://", stderr.getvalue())
+        self.assertIn("Traceback (most recent call last)", logged.output[0])
+        self.assertIn("generate_embeddings.py", logged.output[0])
+        self.assertNotIn("fixture-secret", logged.output[0])
+        self.assertNotIn("private profile text", logged.output[0])
+        self.assertNotIn("postgresql://", logged.output[0])
+        self.assertEqual(self.provider.calls, 0)
+        opportunity_generator.assert_not_called()
+        self.assertFalse(
+            UserEmbedding.objects.filter(user__in=(self.user, second_user)).exists()
+        )
+        self.assertTrue(self.user.recommendation_state.embedding_needs_regeneration)
 
     def test_provider_requires_immutable_revision(self):
         with patch.dict("os.environ", {}, clear=True):
