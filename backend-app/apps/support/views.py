@@ -244,14 +244,22 @@ class SupportTicketListCreateView(generics.ListAPIView):
 
 
 class TicketTypeListView(generics.ListAPIView):
-    permission_classes = [IsMember]
+    permission_classes = [IsAuthenticated]
     serializer_class = TicketTypeSerializer
 
     def get_queryset(self):
-        return TicketType.objects.filter(
-            organization_id=self.request.user.organization_id,
-            is_active=True,
-        ).order_by("name", "pk")
+        user = self.request.user
+        queryset = TicketType.objects.all()
+        if user.role == User.Role.MEMBER:
+            queryset = queryset.filter(organization_id=user.organization_id, is_active=True)
+        elif user.role == User.Role.ORGANIZATION_SUPPORT:
+            queryset = queryset.filter(
+                organization_id=user.organization_id,
+                support_specializations__support_user_id=user.pk,
+            )
+        elif user.role != User.Role.GLOBAL_ADMIN:
+            queryset = queryset.none()
+        return queryset.order_by("name", "pk")
 
 
 class SupportTicketDetailView(generics.RetrieveAPIView):

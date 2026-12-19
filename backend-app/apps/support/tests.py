@@ -399,7 +399,7 @@ class SupportTicketApiTests(TestCase):
             status.HTTP_200_OK,
         )
 
-    def test_ticket_type_catalog_is_member_only_active_and_organization_scoped(self):
+    def test_ticket_type_catalog_is_scoped_by_role(self):
         inactive_type = TicketType.objects.create(
             organization=self.organization_1,
             name="Inactive",
@@ -421,15 +421,28 @@ class SupportTicketApiTests(TestCase):
         self.assertNotIn(inactive_type.pk, {item["id"] for item in response.data})
         self.assertNotIn(self.general_type_2.pk, {item["id"] for item in response.data})
 
-        self._authenticate(self.support_1)
-        self.assertEqual(
-            self.client.get(TICKET_TYPES_URL).status_code,
-            status.HTTP_403_FORBIDDEN,
+        SupportSpecialization.objects.create(
+            support_user=self.support_1,
+            ticket_type=inactive_type,
         )
-        self._authenticate(self.global_admin)
+        self._authenticate(self.support_1)
+        response = self.client.get(TICKET_TYPES_URL)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(
-            self.client.get(TICKET_TYPES_URL).status_code,
-            status.HTTP_403_FORBIDDEN,
+            {item["id"] for item in response.data},
+            {self.general_type_1.pk, inactive_type.pk},
+        )
+        self._authenticate(self.support_2)
+        response = self.client.get(TICKET_TYPES_URL)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual({item["id"] for item in response.data}, {self.general_type_2.pk})
+
+        self._authenticate(self.global_admin)
+        response = self.client.get(TICKET_TYPES_URL)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            {item["id"] for item in response.data},
+            set(TicketType.objects.values_list("pk", flat=True)),
         )
         self.assertEqual(
             APIClient().get(TICKET_TYPES_URL).status_code,
