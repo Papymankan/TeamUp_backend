@@ -1,5 +1,6 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
+from django.db import transaction
 
 from .admin_permissions import GlobalAdminOnlyAdminMixin
 from .forms import UserChangeForm, UserCreationForm
@@ -108,6 +109,20 @@ class UserAdmin(GlobalAdminOnlyAdminMixin, DjangoUserAdmin):
         ),
     )
     filter_horizontal = ("groups", "user_permissions")
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            return super().save_model(request, obj, form, change)
+        with transaction.atomic():
+            previous = User.objects.select_for_update().get(pk=obj.pk)
+            obj.token_version = previous.token_version
+            super().save_model(request, obj, form, change)
+            if (
+                previous.moderation_status != User.ModerationStatus.SUSPENDED
+                and obj.moderation_status == User.ModerationStatus.SUSPENDED
+            ):
+                obj.token_version += 1
+                User.objects.filter(pk=obj.pk).update(token_version=obj.token_version)
 
 
 @admin.register(Profile)

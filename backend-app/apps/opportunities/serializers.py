@@ -224,6 +224,7 @@ class OpportunitySerializer(serializers.ModelSerializer):
             "category",
             "weekly_time_commitment_hours",
             "status",
+            "moderation_status",
             "skills",
             "interests",
             "created_at",

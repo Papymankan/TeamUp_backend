@@ -9,6 +9,7 @@ from django.utils.encoding import force_str
 from django.utils.http import urlsafe_base64_decode
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
+from rest_framework.exceptions import APIException
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken, TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
@@ -35,6 +36,15 @@ def normalize_email(email):
 
 MAX_USER_SKILLS = 10
 MAX_USER_INTERESTS = 3
+
+
+class AccountBanned(APIException):
+    status_code = 400
+    default_detail = {"code": "account_banned", "detail": "حساب شما مسدود شده است. برای پیگیری با پشتیبانی تماس بگیرید."}
+
+
+class AccountUnavailable(APIException):
+    status_code = 400
 
 
 class StrictInputMixin:
@@ -178,6 +188,23 @@ class LoginSerializer(StrictInputMixin, serializers.Serializer):
         user = User.objects.filter(email__iexact=email).first()
         if user is not None:
             user.reconcile_suspension_expiration(save=True)
+            if user.check_password(attrs["password"]):
+                if user.moderation_status == User.ModerationStatus.BANNED:
+                    raise AccountBanned()
+                if user.moderation_status == User.ModerationStatus.SUSPENDED:
+                    raise AccountUnavailable({
+                        "code": "account_suspended",
+                        "detail": "حساب شما موقتاً تعلیق شده است.",
+                        "suspended_until": user.suspended_until.isoformat() if user.suspended_until else None,
+                    })
+                if user.approval_status == User.ApprovalStatus.REJECTED:
+                    raise AccountUnavailable({"code": "registration_rejected", "detail": "درخواست ثبت‌نام شما رد شده است."})
+                if not user.email_verified:
+                    raise AccountUnavailable({"code": "email_not_verified", "detail": "نشانی ایمیل خود را تأیید کنید."})
+                if user.approval_status == User.ApprovalStatus.PENDING:
+                    raise AccountUnavailable({"code": "approval_pending", "detail": "حساب شما در انتظار تأیید پشتیبانی سازمان است."})
+                if not user.is_active or not user.should_be_active():
+                    raise AccountUnavailable({"code": "account_inactive", "detail": "حساب شما در حال حاضر غیرفعال است."})
 
         user = authenticate(
             request=self.context.get("request"),
@@ -774,6 +801,8 @@ class ActiveTokenRefreshSerializer(TokenRefreshSerializer):
         changed = user.reconcile_suspension_expiration(save=True)
         if changed:
             user.refresh_from_db()
+        if refresh.get("token_version", 0) != user.token_version:
+            raise AuthenticationFailed("توکن احراز هویت دیگر معتبر نیست.", code="token_revoked")
         if not user.is_active or not user.should_be_active():
             raise AuthenticationFailed(
                 "حساب کاربری فعال نیست یا ثبت‌نام تأیید نشده است.",

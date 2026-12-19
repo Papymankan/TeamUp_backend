@@ -43,6 +43,7 @@ class InvitationSendView(APIView):
         serializer.is_valid(raise_exception=True)
         opportunity = None
         invitee = None
+        previous_invitation_status = None
 
         try:
             with transaction.atomic():
@@ -100,16 +101,39 @@ class InvitationSendView(APIView):
                         {"invitee_id": "دعوت‌شونده عضو واجد شرایطی نیست."}
                     )
 
-                if Invitation.objects.filter(
-                    opportunity=opportunity,
-                    invitee=invitee,
-                    status=Invitation.Status.PENDING,
-                ).exists():
+                application = Application.objects.filter(
+                    opportunity=opportunity, applicant=invitee,
+                ).order_by("-applied_at", "-pk").first()
+                if application:
                     return Response(
-                        {"detail": "برای این فرصت دعوت در انتظار پاسخ وجود دارد."},
+                        {
+                            "code": "user_already_applied",
+                            "detail": "این کاربر قبلاً برای این فرصت درخواست ارسال کرده است.",
+                            "application_id": application.pk,
+                            "application_status": application.status,
+                        },
                         status=status.HTTP_409_CONFLICT,
                     )
 
+                existing_invitation = Invitation.objects.filter(
+                    opportunity=opportunity,
+                    invitee=invitee,
+                    status__in=[Invitation.Status.PENDING, Invitation.Status.ACCEPTED],
+                ).order_by("-created_at", "-pk").first()
+                if existing_invitation:
+                    return Response(
+                        {
+                            "code": "user_already_invited",
+                            "detail": "این کاربر قبلاً برای این فرصت دعوت شده است.",
+                            "invitation_status": existing_invitation.status,
+                            "invitation_id": existing_invitation.pk,
+                        },
+                        status=status.HTTP_409_CONFLICT,
+                    )
+
+                previous_invitation_status = Invitation.objects.filter(
+                    opportunity=opportunity, invitee=invitee,
+                ).order_by("-created_at", "-pk").values_list("status", flat=True).first()
                 invitation = Invitation.objects.create(
                     opportunity=opportunity,
                     inviter=opportunity.owner,
@@ -147,13 +171,15 @@ class InvitationSendView(APIView):
                 ).exists()
             ):
                 return Response(
-                    {"detail": "برای این فرصت دعوت در انتظار پاسخ وجود دارد."},
+                    {"code": "user_already_invited", "detail": "برای این کاربر دعوت در انتظار پاسخ وجود دارد.", "invitation_status": "pending"},
                     status=status.HTTP_409_CONFLICT,
                 )
             raise
 
+        response_data = dict(InvitationSerializer(invitation).data)
+        response_data["previous_invitation_status"] = previous_invitation_status
         return Response(
-            InvitationSerializer(invitation).data,
+            response_data,
             status=status.HTTP_201_CREATED,
         )
 

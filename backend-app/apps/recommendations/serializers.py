@@ -72,8 +72,28 @@ class UserOpportunityRecommendationSerializer(serializers.ModelSerializer):
 class OpportunityUserRecommendationSerializer(serializers.ModelSerializer):
     rank = serializers.IntegerField(source="opportunity_rank", read_only=True)
     user = RecommendedUserSerializer(read_only=True)
+    relationship = serializers.SerializerMethodField()
+
+    def get_relationship(self, recommendation):
+        invitation_status = recommendation.relationship_invitation_status
+        application_id = recommendation.relationship_application_id
+        if invitation_status == "accepted" and application_id:
+            relationship_status = "invitation_accepted"
+        elif application_id:
+            relationship_status = "already_applied"
+        elif invitation_status:
+            relationship_status = f"invitation_{invitation_status}"
+        else:
+            relationship_status = "not_invited"
+        return {
+            "status": relationship_status,
+            "invitation_id": recommendation.relationship_invitation_id,
+            "invitation_status": invitation_status,
+            "application_id": application_id,
+            "application_status": recommendation.relationship_application_status,
+        }
 
     class Meta:
         model = Recommendation
-        fields = ("rank", "user")
+        fields = ("rank", "user", "relationship")
         read_only_fields = fields

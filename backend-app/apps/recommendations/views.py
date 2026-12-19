@@ -1,4 +1,5 @@
 from django.http import Http404
+from django.db.models import OuterRef, Subquery
 from django.shortcuts import get_object_or_404
 from rest_framework import generics
 from rest_framework.exceptions import PermissionDenied
@@ -7,6 +8,8 @@ from rest_framework.permissions import IsAuthenticated
 from drf_spectacular.utils import extend_schema
 
 from apps.opportunities.models import Opportunity
+from apps.applications.models import Application
+from apps.invitations.models import Invitation
 from apps.recommendations.models import Recommendation, RecommendationGeneration
 from apps.recommendations.serializers import (
     OpportunityUserRecommendationSerializer,
@@ -142,6 +145,12 @@ class RecommendedUsersForOpportunityView(RecommendationListAPIView):
         ):
             raise Http404
 
+        invitations = Invitation.objects.filter(
+            opportunity_id=OuterRef("opportunity_id"), invitee_id=OuterRef("user_id")
+        ).order_by("-created_at", "-pk")
+        applications = Application.objects.filter(
+            opportunity_id=OuterRef("opportunity_id"), applicant_id=OuterRef("user_id")
+        ).order_by("-applied_at", "-pk")
         return (
             Recommendation.objects.filter(
                 generation_id=context.generation_id,
@@ -169,6 +178,12 @@ class RecommendedUsersForOpportunityView(RecommendationListAPIView):
                 opportunity_rank__isnull=False,
                 opportunity_rank__gte=1,
                 opportunity_rank__lte=30,
+            )
+            .annotate(
+                relationship_invitation_id=Subquery(invitations.values("pk")[:1]),
+                relationship_invitation_status=Subquery(invitations.values("status")[:1]),
+                relationship_application_id=Subquery(applications.values("pk")[:1]),
+                relationship_application_status=Subquery(applications.values("status")[:1]),
             )
             .select_related("user", "user__profile", "user__profile__major")
             .prefetch_related("user__user_skills__skill", "user__user_interests__interest")

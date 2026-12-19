@@ -1,7 +1,10 @@
+from datetime import timedelta
+
 from django.core import mail, signing
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase, override_settings
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -368,6 +371,29 @@ class RegistrationApprovalTests(TestCase):
         )
         self.assertEqual(approved_login.status_code, status.HTTP_200_OK)
         self.assertIn("access", approved_login.data)
+
+    def test_login_status_codes_require_correct_password(self):
+        cases = (
+            ("unverified", {"email_verified": False}, "email_not_verified"),
+            ("pending", {"email_verified": True, "approval_status": User.ApprovalStatus.PENDING}, "approval_pending"),
+            ("rejected", {"email_verified": True, "approval_status": User.ApprovalStatus.REJECTED}, "registration_rejected"),
+            ("suspended", {"moderation_status": User.ModerationStatus.SUSPENDED, "suspended_until": timezone.now() + timedelta(days=1)}, "account_suspended"),
+            ("banned", {"moderation_status": User.ModerationStatus.BANNED}, "account_banned"),
+        )
+        for name, fields, code in cases:
+            with self.subTest(name=name):
+                user = User.objects.create_user(email=f"status-{name}@example.com", password=VALID_PASSWORD, organization=self.organization_1, **fields)
+                response = self.client.post(LOGIN_URL, {"email": user.email, "password": VALID_PASSWORD}, format="json")
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data["code"], code)
+                self.assertNotIn("access", response.data)
+                self.assertNotIn("refresh", response.data)
+                if name == "suspended":
+                    self.assertIn("suspended_until", response.data)
+                wrong = self.client.post(LOGIN_URL, {"email": user.email, "password": "wrong-password"}, format="json")
+                self.assertEqual(wrong.status_code, 400)
+                self.assertEqual(wrong.data["non_field_errors"], ["ایمیل یا رمز عبور نادرست است."])
+                self.assertNotIn("code", wrong.data)
 
     def test_refresh_and_existing_access_are_rejected_after_deactivation(self):
         user = User.objects.create_user(

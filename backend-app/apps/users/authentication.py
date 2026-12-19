@@ -16,6 +16,8 @@ class ActiveUserJWTAuthentication(JWTAuthentication):
                 user.reconcile_suspension_expiration(save=True)
 
         user = super().get_user(validated_token)
+        if validated_token.get("token_version", 0) != user.token_version:
+            raise AuthenticationFailed("توکن احراز هویت دیگر معتبر نیست.", code="token_revoked")
         if (
             not user.is_active
             or not user.should_be_active()

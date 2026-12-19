@@ -9,6 +9,8 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.opportunities.models import Opportunity
+from apps.applications.models import Application
+from apps.invitations.models import Invitation
 from apps.recommendations.models import (
     OrganizationRecommendationState,
     Recommendation,
@@ -335,6 +337,26 @@ class RecommendationRetrievalAPITests(TestCase):
             self.assertNotIn("email", row["user"])
             self.assertNotIn("password", row["user"])
             self.assertNotIn("moderation_status", row["user"])
+
+    def test_recommended_user_relationships(self):
+        self.client.force_authenticate(user=self.owner)
+        url = f"/api/opportunities/{self.opportunity_one.pk}/recommended-users/"
+        def relationships():
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            return {row["user"]["id"]: row["relationship"]["status"] for row in response.data["results"]}
+        self.assertEqual(relationships()[self.member.pk], "not_invited")
+        invitation = Invitation.objects.create(opportunity=self.opportunity_one, inviter=self.owner, invitee=self.member)
+        self.assertEqual(relationships()[self.member.pk], "invitation_pending")
+        invitation.status = Invitation.Status.DECLINED
+        invitation.save()
+        self.assertEqual(relationships()[self.member.pk], "invitation_declined")
+        application = Application.objects.create(opportunity=self.opportunity_one, applicant=self.member)
+        self.assertEqual(relationships()[self.member.pk], "already_applied")
+        invitation.status = Invitation.Status.ACCEPTED
+        invitation.save()
+        self.assertEqual(relationships()[self.member.pk], "invitation_accepted")
+        application.delete()
 
     def test_recommended_users_rejects_nonowners_support_and_cross_org_members(self):
         support = User.objects.create_user(

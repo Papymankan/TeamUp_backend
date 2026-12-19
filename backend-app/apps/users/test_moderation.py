@@ -1,6 +1,9 @@
 from datetime import timedelta
 
 from django.contrib.auth.tokens import default_token_generator
+from django.contrib.admin.sites import AdminSite
+from django.test import RequestFactory
+from unittest.mock import patch
 from django.db.models import ProtectedError
 from django.test import TestCase
 from django.utils import timezone
@@ -15,6 +18,7 @@ from apps.opportunities.models import (
     Opportunity,
     OpportunityModerationAction,
 )
+from apps.notifications.models import Notification
 from apps.users.models import (
     Organization,
     PortfolioItem,
@@ -22,6 +26,7 @@ from apps.users.models import (
     UserModerationAction,
 )
 from apps.users.serializers import AccountSerializer
+from apps.users.admin import UserAdmin
 
 
 VALID_PASSWORD = "StrongPassword123!"
@@ -185,6 +190,148 @@ class ModerationTests(TestCase):
         )
         self.assertFalse(self.member_2.is_active)
 
+    def test_ban_unban_revokes_old_tokens_and_allows_new_login(self):
+        self.member_1.email_verified = True
+        self.member_1.approval_status = User.ApprovalStatus.APPROVED
+        self.member_1.save()
+        login_client = APIClient()
+        credentials = {"email": self.member_1.email, "password": VALID_PASSWORD}
+        login = login_client.post("/api/auth/login/", credentials, format="json")
+        self.assertEqual(login.status_code, 200)
+        old_access, old_refresh = login.data["access"], login.data["refresh"]
+        other_login = login_client.post("/api/auth/login/", {"email": self.member_2.email, "password": VALID_PASSWORD}, format="json")
+        self.assertEqual(other_login.status_code, 200)
+        self.client.force_authenticate(self.global_admin)
+        ban = self.client.post(f"/api/support/users/{self.member_1.pk}/ban/", {"reason": "Policy"}, format="json")
+        self.assertEqual(ban.status_code, 200)
+        self.assertEqual(login_client.get("/api/account/", HTTP_AUTHORIZATION=f"Bearer {other_login.data['access']}").status_code, 200)
+        self.assertEqual(login_client.post("/api/auth/token/refresh/", {"refresh": other_login.data["refresh"]}, format="json").status_code, 200)
+        banned_login = login_client.post("/api/auth/login/", credentials, format="json")
+        self.assertEqual(banned_login.status_code, 400)
+        self.assertEqual(banned_login.data["code"], "account_banned")
+        self.assertNotIn("access", banned_login.data)
+        wrong = login_client.post("/api/auth/login/", {**credentials, "password": "wrong"}, format="json")
+        self.assertEqual(wrong.status_code, 400)
+        self.assertNotEqual(getattr(wrong, "data", {}).get("code"), "account_banned")
+        self.assertEqual(login_client.get("/api/account/", HTTP_AUTHORIZATION=f"Bearer {old_access}").status_code, 401)
+        self.assertEqual(login_client.post("/api/auth/token/refresh/", {"refresh": old_refresh}, format="json").status_code, 401)
+        unban = self.client.post(f"/api/support/users/{self.member_1.pk}/unban/", {"reason": "Reviewed"}, format="json")
+        self.assertEqual(unban.status_code, 200)
+        self.assertEqual(login_client.get("/api/account/", HTTP_AUTHORIZATION=f"Bearer {old_access}").status_code, 401)
+        self.assertEqual(login_client.post("/api/auth/token/refresh/", {"refresh": old_refresh}, format="json").status_code, 401)
+        fresh = login_client.post("/api/auth/login/", credentials, format="json")
+        self.assertEqual(fresh.status_code, 200)
+        self.assertEqual(login_client.get("/api/account/", HTTP_AUTHORIZATION=f"Bearer {fresh.data['access']}").status_code, 200)
+        self.assertTrue(UserModerationAction.objects.filter(target=self.member_1, action="unban", reason="Reviewed").exists())
+        self.assertTrue(Notification.objects.filter(recipient=self.member_1, event_type="account_banned").exists())
+        self.assertTrue(Notification.objects.filter(recipient=self.member_1, event_type="account_unbanned").exists())
+
+    def test_unban_permissions_validation_and_eligibility(self):
+        self.client.force_authenticate(self.support_1)
+        for target in (self.member_1, self.member_2):
+            response = self.client.post(f"/api/support/users/{target.pk}/unban/", {"reason": "Review"}, format="json")
+            self.assertEqual(response.status_code, 403)
+        self.client.force_authenticate(self.global_admin)
+        url = f"/api/support/users/{self.member_1.pk}/unban/"
+        self.assertEqual(self.client.post(url, {"reason": "Review"}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(f"/api/support/users/{self.support_1.pk}/unban/", {"reason": "Review"}, format="json").status_code, 404)
+        self.member_1.approval_status = User.ApprovalStatus.PENDING
+        self.member_1.save(update_fields=["approval_status"])
+        self.assertEqual(self.client.post(f"/api/support/users/{self.member_1.pk}/ban/", {"reason": "Review"}, format="json").status_code, 200)
+        self.assertEqual(self.client.post(url, {}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(url, {"reason": "Review"}, format="json").status_code, 200)
+        self.member_1.refresh_from_db()
+        self.assertFalse(self.member_1.is_active)
+
+    def test_admin_and_support_suspension_scopes(self):
+        expires = (timezone.now() + timedelta(hours=1)).isoformat()
+        body = {"reason": "Review", "suspended_until": expires}
+        self.client.force_authenticate(self.global_admin)
+        self.assertEqual(self.client.post(f"/api/support/users/{self.member_2.pk}/suspend/", body, format="json").status_code, 200)
+        self.client.force_authenticate(self.support_1)
+        self.assertEqual(self.client.post(f"/api/support/users/{self.member_2.pk}/unsuspend/", {"reason": "Review"}, format="json").status_code, 404)
+        self.assertEqual(self.client.post(f"/api/support/users/{self.member_1.pk}/suspend/", body, format="json").status_code, 200)
+        self.assertEqual(self.client.post(f"/api/support/users/{self.member_1.pk}/unsuspend/", {"reason": "Review"}, format="json").status_code, 200)
+        self.client.force_authenticate(self.global_admin)
+        self.assertEqual(self.client.post(f"/api/support/users/{self.member_2.pk}/unsuspend/", {"reason": "Review"}, format="json").status_code, 200)
+
+    def test_suspension_permanently_revokes_tokens_after_expiry_or_unsuspend(self):
+        for actor, automatic in ((self.support_1, True), (self.global_admin, False)):
+            with self.subTest(actor=actor.role, automatic=automatic):
+                user = User.objects.create_user(
+                    email=f"suspension-{actor.role}@example.com", password=VALID_PASSWORD,
+                    organization=self.organization_1,
+                )
+                client = APIClient()
+                credentials = {"email": user.email, "password": VALID_PASSWORD}
+                login = client.post("/api/auth/login/", credentials, format="json")
+                self.assertEqual(login.status_code, 200)
+                access, refresh = login.data["access"], login.data["refresh"]
+                other = client.post("/api/auth/login/", {"email": self.member_2.email, "password": VALID_PASSWORD}, format="json")
+                self.client.force_authenticate(actor)
+                url = f"/api/support/users/{user.pk}/suspend/"
+                payload = {"reason": "Temporary", "suspended_until": (timezone.now() + timedelta(hours=1)).isoformat()}
+                self.assertEqual(self.client.post(url, payload, format="json").status_code, 200)
+                user.refresh_from_db()
+                self.assertEqual(user.token_version, 1)
+                self.assertEqual(self.client.post(url, payload, format="json").status_code, 400)
+                user.refresh_from_db()
+                self.assertEqual(user.token_version, 1)
+                self.assertEqual(client.get("/api/account/", HTTP_AUTHORIZATION=f"Bearer {access}").status_code, 401)
+                self.assertEqual(client.post("/api/auth/token/refresh/", {"refresh": refresh}, format="json").status_code, 401)
+                self.assertEqual(client.get("/api/account/", HTTP_AUTHORIZATION=f"Bearer {other.data['access']}").status_code, 200)
+                if automatic:
+                    User.objects.filter(pk=user.pk).update(suspended_until=timezone.now() - timedelta(seconds=1))
+                    user.refresh_from_db()
+                    self.assertTrue(user.reconcile_suspension_expiration(save=True))
+                else:
+                    self.assertEqual(self.client.post(f"/api/support/users/{user.pk}/unsuspend/", {"reason": "Done"}, format="json").status_code, 200)
+                user.refresh_from_db()
+                self.assertTrue(user.is_active)
+                self.assertEqual(user.token_version, 1)
+                self.assertEqual(client.get("/api/account/", HTTP_AUTHORIZATION=f"Bearer {access}").status_code, 401)
+                self.assertEqual(client.post("/api/auth/token/refresh/", {"refresh": refresh}, format="json").status_code, 401)
+                fresh = client.post("/api/auth/login/", credentials, format="json")
+                self.assertEqual(fresh.status_code, 200)
+                self.assertEqual(client.get("/api/account/", HTTP_AUTHORIZATION=f"Bearer {fresh.data['access']}").status_code, 200)
+
+    def test_suspension_failure_rolls_back_version_and_state(self):
+        self.client.force_authenticate(self.support_1)
+        payload = {"reason": "Temporary", "suspended_until": (timezone.now() + timedelta(hours=1)).isoformat()}
+        with patch("apps.users.views.create_notification", side_effect=RuntimeError("failure")):
+            response = self.client.post(f"/api/support/users/{self.member_1.pk}/suspend/", payload, format="json")
+        self.assertEqual(response.status_code, 500)
+        self.member_1.refresh_from_db()
+        self.assertEqual(self.member_1.token_version, 0)
+        self.assertEqual(self.member_1.moderation_status, User.ModerationStatus.ACTIVE)
+        self.assertFalse(UserModerationAction.objects.filter(target=self.member_1).exists())
+        self.assertEqual(self.client.post(f"/api/support/users/{self.member_2.pk}/suspend/", payload, format="json").status_code, 404)
+        self.member_2.refresh_from_db()
+        self.assertEqual(self.member_2.token_version, 0)
+
+    def test_django_admin_suspension_increments_once(self):
+        admin = UserAdmin(User, AdminSite())
+        request = RequestFactory().post("/admin/")
+        user = User.objects.get(pk=self.member_1.pk)
+        user.moderation_status = User.ModerationStatus.SUSPENDED
+        user.suspended_until = timezone.now() + timedelta(hours=1)
+        admin.save_model(request, user, None, True)
+        user.refresh_from_db()
+        self.assertEqual(user.token_version, 1)
+        admin.save_model(request, user, None, True)
+        user.refresh_from_db()
+        self.assertEqual(user.token_version, 1)
+
+    def test_django_admin_expired_suspension_does_not_increment(self):
+        admin = UserAdmin(User, AdminSite())
+        user = User.objects.get(pk=self.member_1.pk)
+        user.moderation_status = User.ModerationStatus.SUSPENDED
+        user.suspended_until = timezone.now() - timedelta(hours=1)
+        admin.save_model(RequestFactory().post("/admin/"), user, None, True)
+        user.refresh_from_db()
+        self.assertEqual(user.moderation_status, User.ModerationStatus.ACTIVE)
+        self.assertEqual(user.token_version, 0)
+
     def test_invalid_past_suspension_is_rejected(self):
         self.client.force_authenticate(self.support_1)
         response = self.client.post(
@@ -223,7 +370,7 @@ class ModerationTests(TestCase):
         )
         self.assertTrue(self.member_1.is_active)
 
-    def test_expired_suspension_reconciles_before_existing_access_token_check(self):
+    def test_expired_suspension_reconciles_and_rejects_existing_access_token(self):
         refresh = RefreshToken.for_user(self.member_1)
         access = str(refresh.access_token)
         expires = timezone.now() + timedelta(hours=1)
@@ -244,7 +391,7 @@ class ModerationTests(TestCase):
             "/api/account/",
             HTTP_AUTHORIZATION=f"Bearer {access}",
         )
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
         self.member_1.refresh_from_db()
         self.assertEqual(
             self.member_1.moderation_status,
@@ -253,7 +400,7 @@ class ModerationTests(TestCase):
         self.assertIsNone(self.member_1.suspended_until)
         self.assertTrue(self.member_1.is_active)
 
-    def test_expired_suspension_allows_refresh_with_existing_refresh_token(self):
+    def test_expired_suspension_rejects_existing_refresh_token(self):
         refresh = str(RefreshToken.for_user(self.member_1))
         expires = timezone.now() + timedelta(hours=1)
 
@@ -273,8 +420,7 @@ class ModerationTests(TestCase):
             {"refresh": refresh},
             format="json",
         )
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn("access", response.data)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
         self.member_1.refresh_from_db()
         self.assertTrue(self.member_1.is_active)
 

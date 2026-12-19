@@ -19,6 +19,7 @@ from apps.users.views import (
     UserSuspendView,
     UserUnsuspendView,
     UserBanView,
+    UserUnbanView,
     UserModerationHistoryListView,
 )
 from apps.opportunities.views import (
@@ -114,6 +115,11 @@ urlpatterns = [
         "api/support/users/<int:pk>/ban/",
         UserBanView.as_view(),
         name="support-user-ban",
+    ),
+    path(
+        "api/support/users/<int:pk>/unban/",
+        UserUnbanView.as_view(),
+        name="support-user-unban",
     ),
     path(
         "api/support/users/moderation-history/",

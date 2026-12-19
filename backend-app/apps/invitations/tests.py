@@ -126,6 +126,26 @@ class InvitationAPITests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertFalse(Invitation.objects.exists())
 
+    def test_application_and_pending_invitation_return_structured_conflicts(self):
+        invitation = self.make_invitation()
+        response = self.send_invitation()
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["code"], "user_already_invited")
+        self.assertEqual(response.data["invitation_id"], invitation.pk)
+        for application_status in Application.Status.values:
+            with self.subTest(status=application_status):
+                application = Application.objects.create(opportunity=self.opportunity, applicant=self.invitee, status=application_status)
+                response = self.send_invitation()
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.data["code"], "user_already_applied")
+                self.assertEqual(response.data["application_status"], application_status)
+                application.delete()
+        invitation.status = Invitation.Status.ACCEPTED
+        invitation.save()
+        response = self.send_invitation()
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.data["invitation_status"], "accepted")
+
     def test_cross_organization_opportunities_and_invitees_are_hidden(self):
         external_opportunity = self.make_opportunity(self.external_member)
 
@@ -196,6 +216,7 @@ class InvitationAPITests(TestCase):
         )
         resent = self.send_invitation()
         self.assertEqual(resent.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(resent.data["previous_invitation_status"], "declined")
         self.assertEqual(Invitation.objects.count(), 2)
 
     def test_ineligible_opportunities_cannot_be_invited_to(self):
@@ -426,6 +447,28 @@ class InvitationAPITests(TestCase):
 
 @skipUnless(connection.vendor == "postgresql", "Requires PostgreSQL row locks")
 class InvitationAcceptanceConcurrencyTests(TransactionTestCase):
+    def test_concurrent_sends_create_one_pending_invitation(self):
+        organization = Organization.objects.create(name="Send concurrency", slug="send-concurrency")
+        owner = User.objects.create_user(email="send-owner@example.com", organization=organization)
+        invitee = User.objects.create_user(email="send-invitee@example.com", organization=organization)
+        opportunity = Opportunity.objects.create(owner=owner, organization=organization, title="Concurrency", category="project", weekly_time_commitment_hours=1, status=Opportunity.Status.PUBLISHED)
+        barrier = Barrier(2)
+
+        def send():
+            close_old_connections()
+            try:
+                client = APIClient()
+                client.force_authenticate(User.objects.get(pk=owner.pk))
+                barrier.wait(timeout=15)
+                return client.post("/api/invitations/", {"opportunity_id": opportunity.pk, "invitee_id": invitee.pk}, format="json").status_code
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(send) for _ in range(2)]
+            self.assertEqual(sorted(future.result(timeout=30) for future in futures), [201, 409])
+        self.assertEqual(Invitation.objects.filter(opportunity=opportunity, invitee=invitee, status=Invitation.Status.PENDING).count(), 1)
+
     def test_concurrent_acceptance_creates_one_application(self):
         organization = Organization.objects.create(name="Invitation concurrency", slug="invitation-concurrency")
         owner = User.objects.create_user(email="invitation-owner-concurrency@example.com", organization=organization)

@@ -156,6 +156,7 @@ class User(TrackedSaveMixin, AbstractUser):
     )
     suspended_until = models.DateTimeField(null=True, blank=True)
     moderation_reason = models.CharField(max_length=500, blank=True)
+    token_version = models.PositiveIntegerField(default=0)
     reviewed_by = models.ForeignKey(
         "self",
         on_delete=models.PROTECT,
@@ -494,6 +495,7 @@ class UserModerationAction(models.Model):
         SUSPEND = "suspend", "Suspend"
         UNSUSPEND = "unsuspend", "Unsuspend"
         BAN = "ban", "Ban"
+        UNBAN = "unban", "Unban"
 
     actor = models.ForeignKey(
         "users.User",

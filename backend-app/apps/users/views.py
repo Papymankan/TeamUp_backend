@@ -120,6 +120,7 @@ def token_response(user):
             "حساب کاربری فعال نیست یا ثبت‌نام تأیید نشده است."
         )
     refresh = RefreshToken.for_user(user)
+    refresh["token_version"] = user.token_version
     return {
         "user": AccountSerializer(user).data,
         "access": str(refresh.access_token),
@@ -1048,6 +1049,8 @@ class UserModerationActionView(APIView):
     action = None
 
     def post(self, request, pk):
+        if self.action in (UserModerationAction.Action.BAN, UserModerationAction.Action.UNBAN) and request.user.role != User.Role.GLOBAL_ADMIN:
+            raise PermissionDenied("فقط مدیر کل می‌تواند کاربران را مسدود یا رفع مسدودیت کند.")
         with transaction.atomic():
             queryset = User.objects.select_for_update().filter(
                 role=User.Role.MEMBER
@@ -1075,11 +1078,13 @@ class UserModerationActionView(APIView):
                 target.moderation_status = User.ModerationStatus.SUSPENDED
                 target.suspended_until = suspended_until
                 target.moderation_reason = reason
+                target.token_version += 1
                 target.save(
                     update_fields=[
                         "moderation_status",
                         "suspended_until",
                         "moderation_reason",
+                        "token_version",
                     ]
                 )
                 audit = UserModerationAction.objects.create(
@@ -1154,11 +1159,13 @@ class UserModerationActionView(APIView):
                 target.moderation_status = User.ModerationStatus.BANNED
                 target.suspended_until = None
                 target.moderation_reason = reason
+                target.token_version += 1
                 target.save(
                     update_fields=[
                         "moderation_status",
                         "suspended_until",
                         "moderation_reason",
+                        "token_version",
                     ]
                 )
                 audit = UserModerationAction.objects.create(
@@ -1172,13 +1179,35 @@ class UserModerationActionView(APIView):
                     recipient=target,
                     title="حساب شما مسدود شد",
                     message="حساب کاربری شما مسدود شده است.",
-                    event_type="account_suspended",
+                    event_type="account_banned",
                     action={
                         "type": "navigate",
                         "target_type": "account",
                         "target_id": target.pk,
                     },
                     dedupe_key=f"user-banned:{target.pk}:{audit.pk}",
+                )
+            elif self.action == UserModerationAction.Action.UNBAN:
+                serializer = ModerationReasonSerializer(data=request.data)
+                serializer.is_valid(raise_exception=True)
+                reason = serializer.validated_data["reason"]
+                if target.moderation_status != User.ModerationStatus.BANNED:
+                    raise serializers.ValidationError({"moderation_status": "کاربر مسدود نیست."})
+                target.moderation_status = User.ModerationStatus.ACTIVE
+                target.suspended_until = None
+                target.moderation_reason = reason
+                target.save(update_fields=["moderation_status", "suspended_until", "moderation_reason"])
+                audit = UserModerationAction.objects.create(
+                    actor=request.user, target=target, organization=target.organization,
+                    action=UserModerationAction.Action.UNBAN, reason=reason,
+                )
+                create_notification(
+                    recipient=target,
+                    title="مسدودیت حساب شما رفع شد",
+                    message="مسدودیت حساب شما رفع شد. برای استفاده دوباره وارد شوید.",
+                    event_type="account_unbanned",
+                    action={"type": "navigate", "target_type": "account", "target_id": target.pk},
+                    dedupe_key=f"user-unbanned:{target.pk}:{audit.pk}",
                 )
             else:
                 raise serializers.ValidationError("عملیات نامعتبر است.")
@@ -1216,6 +1245,11 @@ class UserUnsuspendView(UserModerationActionView):
 )
 class UserBanView(UserModerationActionView):
     action = UserModerationAction.Action.BAN
+
+
+@extend_schema_view(post=extend_schema(request=ModerationReasonSerializer, responses=ModeratedUserSerializer))
+class UserUnbanView(UserModerationActionView):
+    action = UserModerationAction.Action.UNBAN
 
 
 class UserModerationHistoryListView(APIView):

@@ -10,6 +10,7 @@ from .views import (
     UserSuspendView,
     UserUnsuspendView,
     UserBanView,
+    UserUnbanView,
     UserModerationHistoryListView,
 )
 
@@ -55,6 +56,11 @@ urlpatterns = [
         "users/<int:pk>/ban/",
         UserBanView.as_view(),
         name="support-user-ban",
+    ),
+    path(
+        "users/<int:pk>/unban/",
+        UserUnbanView.as_view(),
+        name="support-user-unban",
     ),
     path(
         "moderation-history/",
